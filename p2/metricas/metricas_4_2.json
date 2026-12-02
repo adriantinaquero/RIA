@@ -1,0 +1,82 @@
+{
+  "C1": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 1,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 1,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 300,
+    "pct_banda": 97.0,
+    "sep_media_m": 0.28402706847301185,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C2": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 1,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 1,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 300,
+    "pct_banda": 77.66666666666666,
+    "sep_media_m": 0.37765154837091525,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C3": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 1,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 1,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 300,
+    "pct_banda": 67.33333333333333,
+    "sep_media_m": 0.4011587200428794,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "TOTAL": {
+    "episodios": 3,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 3,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 3,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 900,
+    "pct_banda": 80.66666666666666,
+    "sep_media_m": 0.3542791122956021,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  }
+}

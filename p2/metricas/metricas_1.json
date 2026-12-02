@@ -1,0 +1,102 @@
+{
+  "C1": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c1_1.pkl",
+    "completados": 1,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 1,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 300,
+    "pct_banda": 97.66666666666667,
+    "sep_media_m": 0.3157032639704053,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C2": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c2_1.pkl",
+    "completados": 1,
+    "pct_completados": 100.0,
+    "desenlaces": {
+      "completado": 1,
+      "choque": 0,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 300,
+    "pct_banda": 44.0,
+    "sep_media_m": 0.43856082764019133,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C3": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c3_1.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 195,
+    "pct_banda": 85.12820512820512,
+    "sep_media_m": 0.31325952141501645,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C4": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_1.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 1,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 224,
+    "pct_banda": 78.125,
+    "sep_media_m": 0.3737233127962392,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  },
+  "TOTAL": {
+    "episodios": 4,
+    "modelo": "",
+    "completados": 2,
+    "pct_completados": 50.0,
+    "desenlaces": {
+      "completado": 2,
+      "choque": 1,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 1019,
+    "pct_banda": 75.17173699705594,
+    "sep_media_m": 0.36415981965207533,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  }
+}

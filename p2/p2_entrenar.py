@@ -57,39 +57,71 @@ def modo_evaluar(args):
         red = neat.nn.FeedForwardNetwork.create(genoma, config)
         return lambda obs: np.array(red.activate(obs), dtype=np.float32)
 
-    def controlador_sb3(ruta_modelo):
-        modelo = SAC.load(ruta_modelo) # o PPO.load
-        return lambda obs: modelo.predict(obs, deterministic=True)[0]
+    def controlador_sb3(ruta_modelo, env):
+        modelo = SAC.load(ruta_modelo, device="cpu")
+        esperado = env.observation_space.shape
+        recibido = modelo.observation_space.shape
+        if esperado != recibido:                # mejor fallar ahora que con un error críptico de PyTorch
+            raise SystemExit(f"El modelo SAC {ruta_modelo} se entrenó con observaciones {recibido} "
+                             f"pero el entorno actual da {esperado}.")
+        return lambda obs: modelo.predict(obs, deterministic=True)[0].astype(np.float32)
 
-    modelos = rutas_modelos(args)               # {"C1": ruta, "C2": ruta, ...}: un modelo por configuración
-    faltan = [f"{c}: {r}" for c, r in modelos.items() if not os.path.isfile(r)]
+    modelos = {}                                # {"C1": ruta, ...}: un modelo por configuración
+    faltan = []
+    for c, r in rutas_modelos(args).items():
+        real = resolver_ruta(r)
+        if real is None:
+            faltan.append(f"{c}: {r}")
+        else:
+            modelos[c] = real
     if faltan:                                  # mejor fallar ahora que a mitad de la evaluación
         raise SystemExit("No se encuentran estos modelos:\n  " + "\n  ".join(faltan))
 
     env = crear_env(args)
     episodios = []
     for c, ruta in modelos.items():
-        red = controlador_neat(ruta, args.ruta_config)          # el modelo de ESTA configuración
+        algoritmo = algoritmo_de(ruta, args.algoritmo)
+        if algoritmo == "sac":
+            politica = controlador_sb3(ruta, env)
+        else:
+            politica = controlador_neat(ruta, args.ruta_config)   # el modelo de ESTA configuración
         # el guía lo configura quien lance su script: se pausa para poder cambiarlo entre configuraciones
         if not args.sin_pausa:
-            input(f"\nConfigura al guía en {c} (modelo {ruta}) y pulsa Enter para continuar... ")
-        episodios += resumen(env, red, args.episodios, c, modelo=ruta)
+            input(f"\nConfigura al guía en {c} (modelo {ruta}, {algoritmo.upper()}) y pulsa Enter para continuar... ")
+        episodios += resumen(env, politica, args.episodios, c, modelo=ruta)
 
     informe(episodios, args)
 
 
-def rutas_modelos(args):
-    """Modelo (.pkl) que se evalúa en cada configuración del guía: {config: ruta}, en orden.
+def resolver_ruta(ruta):
+    """Ruta real del modelo o None. SB3 guarda siempre con .zip, así que 'modelo_sac' vale como 'modelo_sac.zip'."""
+    if os.path.isfile(ruta):
+        return ruta
+    if os.path.isfile(ruta + '.zip'):
+        return ruta + '.zip'
+    return None
 
-      --modelos C1=a.pkl,C2=b.pkl,...   uno por configuración (lo normal)
+
+def algoritmo_de(ruta, forzado='auto'):
+    """'sac' o 'neat'. Con 'auto': .zip -> SAC (formato de stable-baselines3), el resto -> NEAT (.pkl)."""
+    if forzado in ('sac', 'neat'):
+        return forzado
+    return 'sac' if ruta.lower().endswith('.zip') else 'neat'
+
+
+def rutas_modelos(args):
+    """Modelo (.pkl de NEAT o .zip de SAC) que se evalúa en cada configuración del guía: {config: ruta}, en orden.
+
+      --modelos C1=a.pkl C2=b.zip ...   uno por configuración (lo normal); también vale C1=a.pkl,C2=b.zip
       --ruta-modelo m_{config}.pkl      plantilla: {config} se sustituye por C1, C2... (en --configs)
       --ruta-modelo m.pkl               sin {config}: el MISMO modelo en todas (aviso)
     """
     if args.modelos:
         modelos = {}
-        for par in args.modelos:
+        pares = [p for token in args.modelos for p in token.split(',') if p.strip()]
+        for par in pares:
             if '=' not in par:
-                raise SystemExit(f"--modelos: '{par}' no tiene la forma CONFIG=ruta.pkl")
+                raise SystemExit(f"--modelos: '{par}' no tiene la forma CONFIG=ruta")
             c, ruta = par.split('=', 1)
             modelos[c.strip().upper()] = ruta.strip()
         if args.configs:                        # --configs filtra y ordena
@@ -236,7 +268,9 @@ def main():
                     help='Numero de generaciones que se van a entrenar')
     p.add_argument('--modelos', type=str, default=None, nargs="+",
                     help='con --evaluar: un modelo por configuración del guía, p. ej. '
-                         'C1=genoma_c1.pkl,C2=genoma_c2.pkl,C3=genoma_c3.pkl,C4=genoma_c4.pkl')
+                         'C1=genoma_c1.pkl C2=genoma_c2.pkl (NEAT) o C1=sac_c1.zip C2=sac_c2.zip (SAC)')
+    p.add_argument('--algoritmo', choices=['auto', 'neat', 'sac'], default='auto',
+                    help='con --evaluar: tipo de modelo. auto = por extensión (.zip -> SAC, resto -> NEAT)')
     p.add_argument('--configs', type=str, default=None,
                     help='con --evaluar: qué configuraciones evaluar y en qué orden (por defecto, las de --modelos '
                          'o C1,C2,C3,C4). Con --ruta-modelo "genoma_{config}.pkl" se sustituye {config}')

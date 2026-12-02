@@ -1,0 +1,42 @@
+{
+  "C4": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 1,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 259,
+    "pct_banda": 62.93436293436293,
+    "sep_media_m": 0.3956826168391002,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  },
+  "TOTAL": {
+    "episodios": 1,
+    "modelo": "simulacion_simulador/mejor_genoma_c4_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 1,
+      "perdido": 0,
+      "error": 0
+    },
+    "pasos": 259,
+    "pct_banda": 62.93436293436293,
+    "sep_media_m": 0.3956826168391002,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  }
+}

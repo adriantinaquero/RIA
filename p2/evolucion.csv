@@ -1,2 +1,0 @@
-generacion,tiempo_gen_s,tiempo_total_s,fit_mejor,fit_media,fit_std,fit_min,n_especies,mejor_id,mejor_nodos,mejor_conexiones,evaluaciones,pasos,pct_en_banda,desvio_medio_mm,choques,perdidos,fuera_camino
-0,0.638,0.8,-0.05546,-0.93869,0.13722,-1.02056,1,72,2,14,500,8278,49.44,47.9,83,404,267

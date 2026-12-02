@@ -1,0 +1,42 @@
+{
+  "C3": {
+    "episodios": 1,
+    "modelo": "seguir_modelo_sac_var_1.zip",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 61,
+    "pct_banda": 6.557377049180328,
+    "sep_media_m": 0.8202636254418186,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "TOTAL": {
+    "episodios": 1,
+    "modelo": "seguir_modelo_sac_var_1.zip",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 61,
+    "pct_banda": 6.557377049180328,
+    "sep_media_m": 0.8202636254418186,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  }
+}

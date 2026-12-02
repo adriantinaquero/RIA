@@ -21,18 +21,16 @@ def rename(src, dst):
     src.rename(dst)
 
 def train():
-    for j in range(3):
-        modelos = [f"C{k}=simulacion_simulador/mejor_genoma_c{k}_{j}.pkl" for k in range(1, 5)]
-        modelos.append(f"C4=simulacion_simulador/mejor_genoma_c4_{j}.pkl")
-        train_cmd = [
-            sys.executable, "p2_entrenar.py",
-            "--evaluar", "--episodios", "1",
-            "--modelos", *modelos,
-            "--csv-pasos", f"pasos_{j}.csv",
-            "--json-metricas", f"metricas_{j}.json",
-            "--pasos-max", "400"
-        ]
-        run(train_cmd)
+    modelos = [f"C{j+1}=simulacion_simulador/mejor_genoma_c4_2.pkl" for j in range(3)]
+    train_cmd = [
+        sys.executable, "p2_entrenar.py",
+        "--evaluar", "--episodios", "1",
+        "--modelos", *modelos,
+        "--csv-pasos", f"pasos_4_2.csv",
+        "--json-metricas", f"metricas_4_2.json",
+        "--pasos-max", "300"
+    ]
+    run(train_cmd)
 
 if __name__ == "__main__":
     train()
