@@ -118,7 +118,7 @@ IMG_ANCHO_PX = 640.0
 
 # Distancia estimada (m) = DIST_K_M_PX / alto del bounding box (px).
 # CALIBRAR con --calibrar: alto en píxeles frente a la distancia real entre robots.
-DIST_K_M_PX = 40.0
+DIST_K_M_PX = 45.0
 
 # Área del bounding box (px²) a partir de la cual se considera saturada.
 # CALIBRAR con --calibrar.
@@ -146,7 +146,7 @@ PASOS_PERDIDO_MAX = 4
 OBJ_VIGENCIA_S = 0.4
 
 V_MIN = 0.0
-V_MAX = 0.12
+V_MAX = 0.15
 W_MAX = 0.3
 # El simulador de entrenamiento (follow_sim.py) asume que w > 0 gira a la IZQUIERDA (convención ROS).
 # Si en RoboboSim w > 0 gira a la derecha, poner -1.0 aquí (o W_SIGN = -1.0 en follow_sim.py y reentrenar).
@@ -404,6 +404,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self._obj_posx = _centro_x_0_100(objetivo)
         self._obj_size = _tam_objeto(objetivo)
         self._dist = _estimar_distancia_m(objetivo)
+        print(f"[DEBUG] Detected object: posx={self._obj_posx:.2f}, size={self._obj_size:.2f}, dist={self._dist:.2f}")
         self._obj_t_ultimo = time.time()
 
     def _actualizar_poses(self):
@@ -693,17 +694,20 @@ class RoboboSeguimientoEnv(gym.Env):
         return visible, obj_x, dist
 
     def _detectar_carril(self):
-        """Detecta el carril y devuelve la posición horizontal de su centro en [-1, 1] (+ = a la derecha del centro
-        de la imagen), o None si no se detecta. Usa carril.detectar_carril_x, el mismo código que el simulador.
+        """Posición lateral del robot en el carril según la línea continua derecha de la carretera, en [-1, 1], o
+        None si no se ve la línea. 0 = centrado en el carril; + = a la izquierda del centro (girar a la derecha, como
+        obj_x); - = cerca de la continua. Usa carril.detectar_carril_x, el mismo código que el simulador.
 
         (Antes: canny.detectar_carril + np.clip(.., -1, 1). Esa función devuelve una distancia en PÍXELES, sin signo
         y casi siempre > 1, así que la entrada quedaba fija en 1.0; además fallaba si Hough no encontraba rectas.)
+        IMPORTANTE: el detector está calibrado para frames con la geometría de imagen_gris.png (170x225, vertical,
+        inclinación ~26 deg): si el entorno pasa otra cosa (otro recorte, otra orientación), la escala no será la misma.
         """
         if self.latest_img is None:
             return None
         x = detectar_carril_x(self.latest_img)
         if x is not None:
-            self.last_carril_x = x          # si no se ve el carril, la red conserva la última posición conocida
+            self.last_carril_x = x          # si no se ve la línea, la red conserva la última posición conocida
         return x
 
     def _observacion(self):

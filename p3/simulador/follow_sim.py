@@ -48,7 +48,7 @@ SUBSTEP = 0.01          # max integration sub-step (s)
 
 HALF_FOV = math.radians(35.0)
 CAM_RANGE_M = 1.2
-BLOB_NOISE = 0.04       # std of blob_x, normalised units (centroid jitter)
+BLOB_NOISE = 0.02       # std of blob_x, normalised units (centroid jitter)
 # --------------------------------------------------------------------------- #
 # Camera + ball model, CALIBRATED ON THE OFFICIAL SIMULATOR (datos.txt: blob size at known positions).
 #
@@ -97,54 +97,76 @@ def _frac_inside(u, r, w):
 
 
 # --------------------------------------------------------------------------- #
-# Camera that looks at the floor + lane detection (the 8th input of the network)
+# Camera that looks at the road + lane detection (the 8th input of the network)
 #
-# From the follower's pose a pinhole camera (height CAM_ALTURA_M, tilted CAM_PITCH_GRAD degrees down, the same
-# horizontal field of view as the blob camera) is drawn over the ground: lane = green, floor = white. The image goes
-# through carril.py (Canny + Hough), the same module the official environment must use.
-# ALL THE CAMERA NUMBERS ARE ASSUMPTIONS: compare a real RoboboSim frame with what render_carril() draws and adjust.
+# The official world is a road: dark asphalt, a SOLID white line on the right of the lane and a DASHED one on the left
+# (the follower drives between them, in the same direction as the leader). From the follower's pose a pinhole camera is
+# drawn over the ground: markings white, everything else dark (after the thresholding of carril.py the asphalt, the
+# desert behind the map and the sky are all "dark"). The leader is a white block (its body). The image goes through
+# carril.py (Hough on the solid line), the same module the official environment uses.
+#
+# CALIBRATED on a real RoboboSim frame (imagen_gris.png, 170x225 px, vertical): fitting the two lines gave focal 110 px,
+# tilt 25.8 deg, camera height 0.95 x lane width, rms 0.3 px. The image is drawn at half that size (85 x 112 px).
+# Still ASSUMED: lane width (LANE_HALF_M*2), marking width, the dash pattern (irrelevant for the detector) and that the
+# environment feeds the detector frames with the same geometry (same crop / orientation) as that real frame.
 # --------------------------------------------------------------------------- #
 CARRIL_ACTIVO = True            # default for FollowEnv(carril=...). False: the 8th input is always 0 (ablation / speed)
-CARRIL_DETECTOR = "centro"      # "centro": carril.detectar_carril_x (signed, in [-1, 1])
-                                # "canny":  canny.detectar_carril + np.clip(.., -1, 1), exactly as the environment does it
-CARRIL_IMG_W, CARRIL_IMG_H = 80, 60     # resolution the camera is drawn at (carril.ANCHO_PX)
-CAM_ALTURA_M = 0.10             # camera height above the floor
-CAM_PITCH_GRAD = 30.0           # how far the camera looks down from the horizontal
+CARRIL_DETECTOR = "derecha"     # "derecha": carril.detectar_carril_x (solid right line, signed, in [-1, 1])
+                                # "canny":   canny.detectar_carril + np.clip(.., -1, 1), exactly as the environment did it
+CARRIL_IMG_W, CARRIL_IMG_H = 85, 112    # drawn resolution (half of the real frame)
+CAM_F_PX = 110.0 * CARRIL_IMG_W / 170.0 # focal length in pixels at that resolution (calibrated)
+CAM_PITCH_GRAD = 25.8           # how far the camera looks down from the horizontal (calibrated)
+CAM_ALTURA_M = 0.95 * 2 * 0.0625        # camera height: 0.95 x lane width (calibrated), 11.9 cm for a 12.5 cm lane
+MARCA_ANCHO_M = 0.010           # width of the painted lines
+RAYA_M, HUECO_M = 0.016, 0.015  # dash / gap of the left line (measured on the real frame; does not matter for the detector)
+# the leader: only its white base shows after the thresholding (measured on the real frame: ~5 cm wide, from 1.5 to 7 cm
+# above the floor); the phone above it and the green ball come out dark
+LIDER_ANCHO_M, LIDER_SUELO_M, LIDER_ALTO_M, LIDER_FONDO_M = 0.047, 0.015, 0.073, 0.10
+BORDE_DX_M, BORDE_ANCHO_M = 0.026, 0.005    # thin line just outside the solid one (the map's edge; it is in the real frame)
 # order of the observation vector. This is the order p1_environment.py actually builds (carril BEFORE the actions);
 # its docstring says carril is last: whichever you keep, the simulator and the environment must agree.
 OBS_ORDEN = ("x", "dist", "visible", "last_x", "last_dist", "carril", "a0", "a1")
 
-_MASCARA = None
+_MARCAS = None
 
 
-def _mascara_carril():
-    """Boolean raster (rows y down, 200 px/m like track.png) of the lane, built once per process from PATH."""
-    global _MASCARA
-    if _MASCARA is None:
+def _marcas_carril():
+    """(solid right line, dashed left line) as boolean rasters (rows y down, 200 px/m like track.png), built once per
+    process from PATH: the right line is LANE_HALF_M to the right of the path, the left one LANE_HALF_M to the left."""
+    global _MARCAS
+    if _MARCAS is None:
         gx, gy = np.meshgrid((np.arange(WORLD_W_PX) + 0.5) / PX_PER_M, (WORLD_H_PX - (np.arange(WORLD_H_PX) + 0.5)) / PX_PER_M)
         pts = np.column_stack([gx.ravel(), gy.ravel()])
-        m = np.zeros(len(pts), dtype=bool)
+        der = np.zeros(len(pts), dtype=bool)
+        izq = np.zeros(len(pts), dtype=bool)
         a, ab, ab2 = PATH._a, PATH._ab, PATH._ab2
+        largo = np.sqrt(ab2)
         for i in range(0, len(pts), 20000):
             ap = pts[i:i + 20000, None, :] - a[None]
             t = np.clip((ap * ab[None]).sum(2) / ab2[None], 0.0, 1.0)
             d = ap - ab[None] * t[..., None]
-            m[i:i + 20000] = np.sqrt((d ** 2).sum(2).min(1)) <= LANE_HALF_M
-        _MASCARA = m.reshape(WORLD_H_PX, WORLD_W_PX)
-    return _MASCARA
+            k = np.argmin((d ** 2).sum(2), axis=1)
+            r = np.arange(len(k))
+            lat = (ab[k, 0] * ap[r, k, 1] - ab[k, 1] * ap[r, k, 0]) / largo[k]       # + = left of the direction of travel
+            s_arco = PATH.s[k] + t[r, k] * largo[k]
+            der[i:i + 20000] = (np.abs(lat + LANE_HALF_M) <= MARCA_ANCHO_M / 2) | \
+                               (np.abs(lat + LANE_HALF_M + BORDE_DX_M) <= BORDE_ANCHO_M / 2)
+            izq[i:i + 20000] = (np.abs(lat - LANE_HALF_M) <= MARCA_ANCHO_M / 2) & ((s_arco % (RAYA_M + HUECO_M)) < RAYA_M)
+        _MARCAS = (der.reshape(WORLD_H_PX, WORLD_W_PX), izq.reshape(WORLD_H_PX, WORLD_W_PX))
+    return _MARCAS
 
 
-def _rejilla_camara(altura, pitch_grad):
-    """Where on the floor (forward / lateral offset, m) every pixel of the camera looks; ok = pixel sees the floor."""
+def _rejilla_camara(altura, pitch_grad, f_px):
+    """Where on the ground (forward distance / lateral offset to the right, m) every pixel of the camera looks.
+    Camera axes: forward = (cos p, -sin p) in (horizontal, up); image-DOWN = (-sin p, -cos p). ok = pixel sees the ground."""
     w, h = CARRIL_IMG_W, CARRIL_IMG_H
-    f = (w / 2.0) / math.tan(HALF_FOV)
-    ph = math.radians(pitch_grad)
-    u = np.arange(w) + 0.5 - w / 2.0
-    b = (np.arange(h) + 0.5 - h / 2.0) / f
-    den = math.sin(ph) + b * math.cos(ph)
+    p = math.radians(pitch_grad)
+    a = (np.arange(w) + 0.5 - w / 2.0) / f_px
+    b = (np.arange(h) + 0.5 - h / 2.0) / f_px
+    den = math.sin(p) + b * math.cos(p)             # downward component of the ray
     ok = den > 1e-3
     t = np.where(ok, altura / np.where(ok, den, 1.0), 0.0)
-    return t * (math.cos(ph) + b * math.sin(ph)), t[:, None] * (u / f)[None, :], ok
+    return t * (math.cos(p) - b * math.sin(p)), t[:, None] * a[None, :], ok
 
 
 BLOB_VIGENCIA_S = 0.4   # a detection still counts as "visible" (stale values) for this long
@@ -382,7 +404,7 @@ class FollowEnv:
         self.sensor_delay, self.p_drop, self.dt_jitter = 0, 0.0, 0.0
         self.r_noise_px, self.k_cal, self.quant_offs = RADIUS_NOISE_PX, K_CAL, BLOB_OFFS_PX
         self.area_max = BLOB_AREA_MAX
-        self.cam_h, self.cam_pitch = CAM_ALTURA_M, CAM_PITCH_GRAD
+        self.cam_h, self.cam_pitch, self.cam_f, self.cam_yaw = CAM_ALTURA_M, CAM_PITCH_GRAD, CAM_F_PX, 0.0
         self._r_err = 0.0
         self.sway_a, self.sway_w, self.sway_ph = 0.0, 1.0, 0.0     # leader's lateral weaving (m, rad/s, rad)
         if self.aleatorizar:
@@ -403,13 +425,15 @@ class FollowEnv:
             self.quant_offs = BLOB_OFFS_PX + rp.uniform(-0.15, 0.15)
             # some episodes (p_saturacion): the reported blob area stops growing at some value (the recording suggests ~133)
             self.area_max = rp.uniform(125.0, 200.0) if rp.random() < self.p_saturacion else None
-            self.cam_h = CAM_ALTURA_M * rp.uniform(0.9, 1.15)       # real mounting height / tilt are not known exactly
-            self.cam_pitch = CAM_PITCH_GRAD + rp.uniform(-4.0, 4.0)
+            self.cam_h = CAM_ALTURA_M + rp.uniform(-0.01, 0.01)     # the fit leaves a little room in all of them
+            self.cam_pitch = CAM_PITCH_GRAD + rp.uniform(-2.5, 2.5)
+            self.cam_f = CAM_F_PX * rp.uniform(0.95, 1.10)
+            self.cam_yaw = rp.uniform(-0.035, 0.035)                # phone not perfectly aligned with the robot (+-2 deg)
             self.sway_a = rp.uniform(0.0, 0.012)          # the leader does not follow the line perfectly
             self.sway_w = 2 * math.pi / rp.uniform(4.0, 10.0)
             self.sway_ph = rp.uniform(0.0, 2 * math.pi)
         self._hist = deque(maxlen=self.sensor_delay + 1)
-        self._rejilla = _rejilla_camara(self.cam_h, self.cam_pitch)
+        self._rejilla = _rejilla_camara(self.cam_h, self.cam_pitch, self.cam_f)
         self.last_carril, self.carril_img = 0.0, None
         self.s = (self.path.length - 1.2) if s0 is None else float(s0) % self.path.length   # leader arc position
         self.v_lider = self.v_curva_ep if self.path.es_curva(self.s) else self.v_recta_ep
@@ -542,27 +566,46 @@ class FollowEnv:
         lo, hi = max(0.0, u - r), min(float(IMG_W_PX), u + r)
         return rho, u, r * math.sqrt(frac), 0.5 * (lo + hi)
 
-    def render_carril(self, x, y, th):
-        """RGB image (H, W, 3) of the floor seen from a camera at (x, y) heading th: green lane on white floor."""
+    def render_carril(self, x, y, th, lider=None):
+        """Image (H, W, 3) of the road seen from a camera at (x, y) heading th: markings white, the rest dark.
+        `lider` = (x, y) of the leader: drawn as a white block (its body)."""
         fwd, lat, ok = self._rejilla
+        th = th + self.cam_yaw
         c, s_ = math.cos(th), math.sin(th)
-        gx = x + fwd[:, None] * c + lat * s_
+        gx = x + fwd[:, None] * c + lat * s_            # right of the heading = (sin, -cos)
         gy = y + fwd[:, None] * s_ - lat * c
         col = np.floor(gx * PX_PER_M).astype(int)
         row = np.floor(WORLD_H_PX - gy * PX_PER_M).astype(int)
         dentro = ok[:, None] & (col >= 0) & (col < WORLD_W_PX) & (row >= 0) & (row < WORLD_H_PX)
-        lane = np.zeros(dentro.shape, dtype=bool)
-        lane[dentro] = _mascara_carril()[row[dentro], col[dentro]]
-        img = np.full((CARRIL_IMG_H, CARRIL_IMG_W, 3), 255, dtype=np.uint8)
-        img[lane] = (0, 255, 0)
-        return img
+        der, izq = _marcas_carril()
+        marca = np.zeros(dentro.shape, dtype=bool)
+        marca[dentro] = der[row[dentro], col[dentro]] | izq[row[dentro], col[dentro]]
+        gris = np.where(marca, 255, 25).astype(np.uint8)
+        if lider is not None:                           # the leader's body: a white block between ground and LIDER_ALTO_M
+            dx, dy = lider[0] - x, lider[1] - y
+            d_l = dx * c + dy * s_ - LIDER_FONDO_M / 2  # its rear face
+            l_l = dx * s_ - dy * c
+            if d_l > 0.03:
+                p = math.radians(self.cam_pitch)
+                us, vs = [], []
+                for g in (LIDER_SUELO_M, LIDER_ALTO_M):
+                    zc = d_l * math.cos(p) + (self.cam_h - g) * math.sin(p)
+                    yc = -d_l * math.sin(p) + (self.cam_h - g) * math.cos(p)
+                    for lado in (-LIDER_ANCHO_M / 2, LIDER_ANCHO_M / 2):
+                        us.append(CARRIL_IMG_W / 2.0 + self.cam_f * (l_l + lado) / zc)
+                        vs.append(CARRIL_IMG_H / 2.0 + self.cam_f * yc / zc)
+                u0, u1 = max(0, int(math.floor(min(us)))), min(CARRIL_IMG_W, int(math.ceil(max(us))))
+                v0, v1 = max(0, int(math.floor(min(vs)))), min(CARRIL_IMG_H, int(math.ceil(max(vs))))
+                if u1 > u0 and v1 > v0:
+                    gris[v0:v1, u0:u1] = 255
+        return np.repeat(gris[..., None], 3, axis=2)
 
-    def _detectar_carril(self, x, y, th):
-        """Lane position in [-1, 1] seen from the camera pose (x, y, th), or None. Keeps last_carril like the env."""
+    def _detectar_carril(self, x, y, th, lider=None):
+        """Lane input in [-1, 1] seen from the camera pose (x, y, th), or None. Keeps last_carril like the env."""
         if not self.carril:
             return None
         import carril as _carril          # lazy: scikit-image is only needed when the lane camera is on
-        img = self.render_carril(x, y, th)
+        img = self.render_carril(x, y, th, lider)
         self.carril_img = img
         if CARRIL_DETECTOR == "canny":
             v = _carril.detectar_carril_canny(img)
@@ -584,7 +627,7 @@ class FollowEnv:
         rho_true = math.hypot(bx_w - cam_x, by_w - cam_y)      # ground truth camera -> ball distance
         self._hist.append((cam_x, cam_y, self.th, bx_w, by_w, lth))
         hx, hy, hth, hbx, hby, hlth = self._hist[0]            # what the camera saw (older if it has latency)
-        carril_det = self._detectar_carril(hx, hy, hth)        # lane in the same camera frame as the blob
+        carril_det = self._detectar_carril(hx, hy, hth, (hbx, hby))   # lane in the same camera frame as the blob
 
         # camera: what the official simulator reports is a blob AREA that only takes discrete values
         proj = self.project_ball(hx, hy, hth, hbx, hby, hlth)

@@ -2,7 +2,7 @@
 fitness_criterion     = max
 fitness_threshold     = 1000.0
 no_fitness_termination = True
-pop_size              = 100
+pop_size              = 50
 reset_on_extinction   = True
 
 [DefaultGenome]

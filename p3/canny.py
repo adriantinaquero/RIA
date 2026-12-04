@@ -17,7 +17,7 @@ def detectar_carril(imagen):
     # Convertir la imagen a escala de grises
     img = imagen_a_numpy(imagen)
     imagen_gris = np.mean(img, axis=2)
-    imagen_gris = imagen_gris > 128
+    imagen_gris = imagen_gris > 200
     # Aplicar el filtro Canny para detectar bordes
     bordes = feature.canny(imagen_gris, sigma=1.0)
     lineas = _detectar_carril_en_imagen(bordes)
@@ -77,5 +77,5 @@ if __name__ == "__main__":
     imagen = imread("img.png")
     img = imagen_a_numpy(imagen)
     imagen_gris = np.mean(img, axis=2)
-    imagen_gris = imagen_gris > 128
+    imagen_gris = imagen_gris > 200
     plt.imsave("imagen_gris.png", imagen_gris)
