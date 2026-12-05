@@ -91,12 +91,12 @@ def detectar_carril_canny(img):
 # Carretera de RoboboSim: asfalto oscuro, línea CONTINUA a la derecha, discontinua a la izquierda.
 # El seguidor va entre las dos. Se usa sólo la continua: está siempre y es una recta larga.
 # --------------------------------------------------------------------------- #
-THETA_DERECHA = np.deg2rad(np.arange(-80.0, 10.5, 1.0))   # rectas que bajan hacia la derecha (como la línea continua);
-                                                         # las discontinuas de la izquierda tienen el sentido contrario
-VOTOS_MIN = 20          # píxeles claros alineados mínimos para dar la recta por buena
-PASILLO_PX = 6          # el ajuste fino sólo usa píxeles a menos de esto de la recta de Hough
-FRACCION_FILAS = 0.55   # ... y de las filas de abajo (el tramo cercano manda: en las curvas la línea se dobla)
-MIN_PIXELES_AJUSTE = 15
+FILA_INICIO = 0.62      # el ajuste usa sólo las filas de abajo (el tramo cercano): ahí la línea es casi recta aunque haya curva
+ALTO_MIN = 0.25         # la línea continua es un trazo LARGO: alto mínimo (fracción del alto) de un componente para serlo.
+                        # Las rayas de la discontinua, los carteles y las manchas pequeñas quedan fuera
+RELLENO_MAX = 0.55      # y DELGADO: área / (alto x ancho) de su caja. La mancha del guía es compacta (~1); la línea, ~0,15
+COL_MIN = 0.30          # centro de gravedad a la derecha de esta fracción del ancho
+MIN_FILAS = 6           # filas de abajo con línea necesarias para dar la medida por buena
 # La línea derecha corta la fila de abajo en ~0,89 (media anchuras desde el centro) con el robot centrado en el carril y
 # recto, y se sale de la imagen por la derecha si el robot se acerca a la discontinua. Se centra en ese valor y se
 # escala para que +-6 cm (el semiancho del carril) quepan sin saturar: 0 = centrado en el carril.
@@ -111,31 +111,47 @@ def detectar_linea_derecha(img, ancho_max=ANCHO_PX):
         -  el robot está a la derecha, cerca de la continua: hay que girar a la izquierda
     (mismo convenio de signo que obj_x: positivo = girar a la derecha). Mezcla desplazamiento lateral y rumbo.
 
-    Hough directamente sobre los píxeles claros de la imagen umbralizada (como canny.py: media de canales > 128), sin
-    Canny: una línea gruesa daría dos bordes y habría que elegir uno. Sólo se miran rectas que bajan hacia la derecha.
-    Después se ajusta una recta por mínimos cuadrados a los píxeles de su pasillo en el tramo de abajo (más cercano).
+    1) Se busca la línea continua entre los trazos claros de la imagen umbralizada: es el más grande de los que son
+       largos (ALTO_MIN) y delgados (RELLENO_MAX) y están a la derecha. Así no se confunde con las rayas de la
+       discontinua (cortas), con el guía (compacto) ni con la línea fina exterior (menos área).
+    2) Medición LOCAL: se ajusta una recta a los centros de ese trazo en las filas de abajo y se mira dónde corta la
+       fila inferior (puede caer fuera de la imagen, así que no satura). Una recta global de Hough no vale en las
+       curvas, donde la línea es un arco: sus picos eran flojos y a veces ganaba una recta falsa.
     """
+    from scipy import ndimage as ndi
     g = a_binaria(img, ancho_max)
     alto, ancho = g.shape
-    if g.sum() < VOTOS_MIN:
+    etiquetas, n = ndi.label(g, structure=np.ones((3, 3)))
+    if n == 0:
         return None
-    h, theta, d = hough_line(g, theta=THETA_DERECHA)
-    acum, ang, dist = hough_line_peaks(h, theta, d, num_peaks=1)
-    if len(acum) == 0 or float(acum[0]) < VOTOS_MIN:
+    mejor, area_mejor = None, 0
+    for i, caja in enumerate(ndi.find_objects(etiquetas), start=1):
+        h = caja[0].stop - caja[0].start
+        w = caja[1].stop - caja[1].start
+        if h < ALTO_MIN * alto:
+            continue
+        pix = etiquetas[caja] == i
+        area = int(pix.sum())
+        if area / float(h * w) > RELLENO_MAX:
+            continue
+        ys, xs = np.nonzero(pix)
+        if xs.mean() + caja[1].start < COL_MIN * ancho:
+            continue
+        if area > area_mejor:
+            mejor, area_mejor = (etiquetas == i), area
+    if mejor is None:
         return None
-    t, r = float(ang[0]), float(dist[0])
-    c, s = math.cos(t), math.sin(t)
-    if abs(c) < 1e-3:
+    filas, centros = [], []
+    for y in range(int(FILA_INICIO * alto), alto):
+        cols = np.nonzero(mejor[y])[0]
+        if len(cols):
+            filas.append(y)
+            centros.append(cols.mean())
+    if len(filas) < MIN_FILAS:
         return None
-    y_fondo = alto - 1.0
-    x_fondo = (r - y_fondo * s) / c                      # corte de la recta de Hough con la fila de abajo
-    ys, xs = np.nonzero(g)
-    cerca = np.abs(xs * c + ys * s - r) <= PASILLO_PX
-    cerca &= ys >= (1.0 - FRACCION_FILAS) * alto
-    if cerca.sum() >= MIN_PIXELES_AJUSTE and np.ptp(ys[cerca]) > 0.1 * alto:
-        b, a = np.polyfit(ys[cerca].astype(float), xs[cerca].astype(float), 1)   # x = a + b*y
-        x_fondo = a + b * y_fondo
-    crudo = (x_fondo - ancho / 2.0) / (ancho / 2.0)       # media anchuras desde el centro de la imagen
+    pend, orig = np.polyfit(np.array(filas, dtype=float), np.array(centros, dtype=float), 1)   # x = orig + pend * y
+    x_fondo = orig + pend * (alto - 1.0)
+    crudo = (x_fondo - ancho / 2.0) / (ancho / 2.0)         # media anchuras desde el centro de la imagen
     return float(np.clip((crudo - REF_CENTRADO) / ESCALA, -1.0, 1.0))
 
 

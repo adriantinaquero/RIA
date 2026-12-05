@@ -109,7 +109,7 @@ NS_SIM_ROBOT_OBJETIVO = '/robobo/robot_1/sim'
 LABEL_OBJETIVO = 'robobo'
 
 # Confianza mínima (DetectedObject.confidence, 0.0 a 1.0) para aceptar la detección.
-CONFIANZA_MIN = 0.5
+CONFIANZA_MIN = 0.4
 
 # Ancho de la imagen de la cámara en píxeles. Sirve para pasar la coordenada x del
 # centro del bounding box a la escala [0, 100] (50 = centro de la imagen).
@@ -146,7 +146,7 @@ PASOS_PERDIDO_MAX = 4
 OBJ_VIGENCIA_S = 0.4
 
 V_MIN = 0.0
-V_MAX = 0.15
+V_MAX = 0.12
 W_MAX = 0.3
 # El simulador de entrenamiento (follow_sim.py) asume que w > 0 gira a la IZQUIERDA (convención ROS).
 # Si en RoboboSim w > 0 gira a la derecha, poner -1.0 aquí (o W_SIGN = -1.0 en follow_sim.py y reentrenar).
@@ -404,7 +404,6 @@ class RoboboSeguimientoEnv(gym.Env):
         self._obj_posx = _centro_x_0_100(objetivo)
         self._obj_size = _tam_objeto(objetivo)
         self._dist = _estimar_distancia_m(objetivo)
-        print(f"[DEBUG] Detected object: posx={self._obj_posx:.2f}, size={self._obj_size:.2f}, dist={self._dist:.2f}")
         self._obj_t_ultimo = time.time()
 
     def _actualizar_poses(self):

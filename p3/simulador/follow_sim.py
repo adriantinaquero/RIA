@@ -48,7 +48,7 @@ SUBSTEP = 0.01          # max integration sub-step (s)
 
 HALF_FOV = math.radians(35.0)
 CAM_RANGE_M = 1.2
-BLOB_NOISE = 0.02       # std of blob_x, normalised units (centroid jitter)
+BLOB_NOISE = 0.1       # std of blob_x, normalised units (centroid jitter)
 # --------------------------------------------------------------------------- #
 # Camera + ball model, CALIBRATED ON THE OFFICIAL SIMULATOR (datos.txt: blob size at known positions).
 #
@@ -103,7 +103,7 @@ def _frac_inside(u, r, w):
 # (the follower drives between them, in the same direction as the leader). From the follower's pose a pinhole camera is
 # drawn over the ground: markings white, everything else dark (after the thresholding of carril.py the asphalt, the
 # desert behind the map and the sky are all "dark"). The leader is a white block (its body). The image goes through
-# carril.py (Hough on the solid line), the same module the official environment uses.
+# carril.py (local detection of the solid line), the same module the official environment uses.
 #
 # CALIBRATED on a real RoboboSim frame (imagen_gris.png, 170x225 px, vertical): fitting the two lines gave focal 110 px,
 # tilt 25.8 deg, camera height 0.95 x lane width, rms 0.3 px. The image is drawn at half that size (85 x 112 px).
@@ -111,7 +111,7 @@ def _frac_inside(u, r, w):
 # environment feeds the detector frames with the same geometry (same crop / orientation) as that real frame.
 # --------------------------------------------------------------------------- #
 CARRIL_ACTIVO = True            # default for FollowEnv(carril=...). False: the 8th input is always 0 (ablation / speed)
-CARRIL_DETECTOR = "derecha"     # "derecha": carril.detectar_carril_x (solid right line, signed, in [-1, 1])
+CARRIL_DETECTOR = "derecha"     # "derecha": carril.detectar_carril_x (solid right line, 0 = centred, signed, in [-1, 1])
                                 # "canny":   canny.detectar_carril + np.clip(.., -1, 1), exactly as the environment did it
 CARRIL_IMG_W, CARRIL_IMG_H = 85, 112    # drawn resolution (half of the real frame)
 CAM_F_PX = 110.0 * CARRIL_IMG_W / 170.0 # focal length in pixels at that resolution (calibrated)

@@ -1,0 +1,102 @@
+{
+  "C1": {
+    "episodios": 1,
+    "modelo": "simulador/mejor_genoma_c1_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 45,
+    "pct_banda": 60.0,
+    "sep_media_m": 0.407154968247279,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C2": {
+    "episodios": 1,
+    "modelo": "simulador/mejor_genoma_c2_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 94,
+    "pct_banda": 74.46808510638297,
+    "sep_media_m": 0.5209420825753307,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C3": {
+    "episodios": 1,
+    "modelo": "simulador/mejor_genoma_c3_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 122,
+    "pct_banda": 84.42622950819673,
+    "sep_media_m": 0.5229539668091846,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": null,
+    "paradas_superadas": null,
+    "paradas_detalle": null
+  },
+  "C4": {
+    "episodios": 1,
+    "modelo": "simulador/mejor_genoma_c4_2.pkl",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 1,
+      "error": 0
+    },
+    "pasos": 120,
+    "pct_banda": 91.66666666666666,
+    "sep_media_m": 0.3177080663953374,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  },
+  "TOTAL": {
+    "episodios": 4,
+    "modelo": "",
+    "completados": 0,
+    "pct_completados": 0.0,
+    "desenlaces": {
+      "completado": 0,
+      "choque": 0,
+      "perdido": 4,
+      "error": 0
+    },
+    "pasos": 381,
+    "pct_banda": 81.36482939632546,
+    "sep_media_m": 0.44413617126343735,
+    "desv_media_abs_deg": NaN,
+    "pct_desv_menor_umbral": NaN,
+    "paradas": 0,
+    "paradas_superadas": 0,
+    "paradas_detalle": []
+  }
+}
