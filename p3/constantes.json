@@ -1,0 +1,52 @@
+{
+  "entorno": {
+    "NS_BASE": "/robobo/robot_0/base",
+    "NS_SMARTPHONE": "/robobo/robot_0/smartphone",
+    "NS_SIM": "/robobo/robot_0/sim",
+    "NS_SIM_ROBOT_OBJETIVO": "/robobo/robot_1/sim",
+
+    "LABEL_OBJETIVO": "robobo",
+    "CONFIANZA_MIN": 0.4,
+    "IMG_ANCHO_PX": 250.0,
+    "DIST_K_M_PX": 150.0,
+    "OBJ_TAM_SATURACION": 60000.0,
+    "OBJ_X_CENTRO": 50.0,
+
+    "DIST_CHOQUE_M": 0.2,
+    "DIST_PERDIDO_M": 0.9,
+    "DIST_TARGET_M": 0.32,
+    "BANDA_OBJETIVO_M": [0.3, 0.4],
+
+    "X_TOLERANCIA": 0.15,
+    "PASOS_PERDIDO_MAX": 4,
+    "OBJ_VIGENCIA_S": 0.4,
+
+    "V_MIN": 0.0,
+    "V_MAX": 0.12,
+    "W_MAX": 0.3,
+    "W_SIGN": 1.0,
+    "PAN_MAX": 90.0,
+
+    "PASO_S": 0.2,
+    "ESPERA_MAX_S": 1.0,
+
+    "SIGMA": 0.18,
+    "MU": 0.0
+  },
+  "carril": {
+    "ANCHO_PX": 80,
+    "UMBRAL": 220,
+    "SIGMA": 1.0,
+    "N_PICOS": 6,
+    "COS_MIN": 0.25,
+    "SEPARACION_MIN": 0.15,
+
+    "FILA_INICIO": 0.62,
+    "ALTO_MIN": 0.25,
+    "RELLENO_MAX": 0.55,
+    "COL_MIN": 0.30,
+    "MIN_FILAS": 6,
+    "REF_CENTRADO": 0.74,
+    "ESCALA": 1.1
+  }
+}

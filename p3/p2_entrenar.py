@@ -7,13 +7,21 @@ from stable_baselines3 import SAC
 import argparse
 from p1_environment import RoboboSeguimientoEnv
 import p2_metricas as met
+import constantes
+
+from robobopy.Robobo import Robobo
+from robobopy_videostream.RoboboVideo import RoboboVideo
+from robobopy.utils.Emotions import Emotions
+import cv2
+import signal
+import sys
 
 def crear_env(args):
     # un único sitio donde se construye el entorno para no repetir los
     # mismos argumentos en los cinco modos
     return RoboboSeguimientoEnv(
         pasos_max=args.pasos_max,
-        usar_simulador=not args.sin_simulador,
+        usar_simulador=False,
         verbose=args.detalle)
 
 def modo_entrenar(args):
@@ -88,7 +96,7 @@ def modo_evaluar(args):
         # el guía lo configura quien lance su script: se pausa para poder cambiarlo entre configuraciones
         if not args.sin_pausa:
             input(f"\nConfigura al guía en {c} (modelo {ruta}, {algoritmo.upper()}) y pulsa Enter para continuar... ")
-        episodios += resumen(env, politica, args.episodios, c, modelo=ruta)
+        episodios += resumen(env, politica, args.episodios, c, args.ip, modelo=ruta)
 
     informe(episodios, args)
 
@@ -147,10 +155,34 @@ def _pose_guia(env, info):
     return pose
 
 
-def resumen(env, politica, episodios, titulo, modelo=''):
+def resumen(env, politica, episodios, titulo, ip, modelo=''):
     """Ejecuta `episodios` episodios con la configuración del guía `titulo` (p. ej. "C2") y devuelve la lista
     de met.Episodio, con TODOS los pasos registrados: instante, posición del seguidor y del guía (la pelota va
     pegada a él), separación, desviación y acción aplicada. Las métricas se calculan en informe()."""
+    if ip:
+        rob = Robobo(ip)
+        stream = RoboboVideo(ip)
+        stream.connect()
+        rob.startStream()
+    
+        def cleanup():
+            try:
+                stream.disconnect()
+            except:
+                pass
+            try:
+                rob.disconnect()
+            except:
+                pass
+            cv2.destroyAllWindows()
+            print("Exited cleanly.")
+            sys.exit(0)
+
+        def signal_handler(sig, frame):
+            cleanup()
+
+        signal.signal(signal.SIGINT, signal_handler)
+    
     registros = []
 
     cabecera = titulo + (f'   (modelo: {modelo})' if modelo else '')
@@ -163,7 +195,7 @@ def resumen(env, politica, episodios, titulo, modelo=''):
         t0 = time.monotonic()
         info = {}
         terminado = truncado = error = False
-
+        i = 0
         while not (terminado or truncado):
             if politica is None:
                 accion = env.action_space.sample()
@@ -174,6 +206,19 @@ def resumen(env, politica, episodios, titulo, modelo=''):
                 # p1_environment.step() hace "return" a secas si no llega la lectura de la cámara
                 error = True
                 break
+            if ip:
+                last_ts = 0
+                i += 1
+                frame, timestamp, sync_id, frame_id = stream.getImageWithMetadata()
+                if timestamp != last_ts:
+                    pass
+                    # print(timestamp, frame_id, sync_id)
+                cv2.imshow('smartphone camera', frame)
+                key = cv2.waitKey(1) & 0xFF
+                if key == 27:  # Escape key
+                    break
+                last_ts = timestamp
+            
             obs, r, terminado, truncado, info = resultado
             instante = info['t'] if 't' in info else time.monotonic() - t0   # s desde el inicio del episodio
             episodio.pasos.append(met.crear_paso(instante, info, accion, _pose_guia(env, info)))
@@ -188,6 +233,7 @@ def resumen(env, politica, episodios, titulo, modelo=''):
                   ep + 1, len(episodio.pasos), episodio.duracion_s,
                   met._f(m['sep_media_m'], '{:.3f} m'), met._f(m['pct_banda'], '{:5.1f}%'),
                   met._f(m['desv_media_abs_deg'], '{:5.1f}°'), episodio.desenlace))
+    cleanup()
     return registros
 
 
@@ -280,11 +326,13 @@ def main():
                     help='con --evaluar: archivo .csv donde se guarda el registro de cada paso')
     p.add_argument('--json-metricas', type=str, default=None,
                     help='con --evaluar: archivo .json donde se guardan las métricas')
-
-            
-    
+    p.add_argument('--constantes', type=str, default='constantes.json',
+                    help='Archivo .json con las constantes de p1_environment.py ("entorno") '
+                         'y de carril.py ("carril")')
+    p.add_argument('--ip', type=str, help='IP del robot Robobo')
 
     args = p.parse_args()
+    constantes.aplicar(args.constantes)   # antes de crear el entorno o la detección de carril
 
     if args.reanudar_entrenamiento:
         reanudar_entrenamiento(args)
@@ -292,7 +340,6 @@ def main():
         modo_entrenar(args)
     elif args.evaluar:
         modo_evaluar(args)
-
 
 if __name__ == '__main__':
     main()

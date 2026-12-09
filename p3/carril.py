@@ -38,8 +38,10 @@ COS_MIN = 0.25         # se descartan las casi horizontales (horizonte, final de
 SEPARACION_MIN = 0.15  # las dos rectas de borde deben cortar la fila de abajo separadas al menos esta fracción del ancho
 
 
-def a_binaria(img, ancho_max=ANCHO_PX):
+def a_binaria(img, ancho_max=None):
     """Imagen (H, W) o (H, W, 3) -> matriz booleana (True = fondo claro), reducida a ancho_max si es más ancha."""
+    if ancho_max is None:
+        ancho_max = ANCHO_PX    # se lee aquí (no como valor por defecto) para que constantes.json pueda cambiarlo
     g = np.asarray(img)
     # sólo los 3 canales de color: con canal alfa (RGBA/BGRA) la media del verde puro subiría a 127,5, pegada al umbral
     g = g[..., :3].mean(axis=2) if g.ndim == 3 else g.astype(float)
@@ -50,7 +52,7 @@ def a_binaria(img, ancho_max=ANCHO_PX):
     return g > UMBRAL
 
 
-def detectar_carril_bordes(img, ancho_max=ANCHO_PX):
+def detectar_carril_bordes(img, ancho_max=None):
     """(Mundo de la banda verde sobre suelo blanco.) Posición del centro del carril en [-1, 1] con las dos rectas de borde."""
     g = a_binaria(img, ancho_max)
     alto, ancho = g.shape
@@ -100,14 +102,14 @@ MIN_FILAS = 6           # filas de abajo con línea necesarias para dar la medid
 # La línea derecha corta la fila de abajo en ~0,89 (media anchuras desde el centro) con el robot centrado en el carril y
 # recto, y se sale de la imagen por la derecha si el robot se acerca a la discontinua. Se centra en ese valor y se
 # escala para que +-6 cm (el semiancho del carril) quepan sin saturar: 0 = centrado en el carril.
-REF_CENTRADO = 0.74     # <- CENTRADO DEL CARRIL. La red mantiene la entrada cerca de 0, es decir, la medida cruda cerca de este valor.
+REF_CENTRADO = 0.80     # <- CENTRADO DEL CARRIL. La red mantiene la entrada cerca de 0, es decir, la medida cruda cerca de este valor.
                         #    Si el robot real va demasiado a la DERECHA, SUBE este valor (~ +0,15 por cada cm que lo quieras mover a la
                         #    izquierda); si va a la izquierda, bájalo. Para medirlo: fotograma del robot centrado ->
                         #    `python carril.py fotograma.png` y poner aquí el valor "crudo" que imprime.
-ESCALA = 0.8          # sensibilidad (no tocar: sólo cambia cuánto reacciona la red)
+ESCALA = 1.1          # sensibilidad (no tocar: sólo cambia cuánto reacciona la red)
 
 
-def detectar_linea_derecha(img, ancho_max=ANCHO_PX):
+def detectar_linea_derecha(img, ancho_max=None):
     """Posición lateral del robot en el carril según la línea continua derecha, en [-1, 1], o None si no se ve:
         0  centrado en el carril (la línea corta la fila de abajo en REF_CENTRADO)
         +  el robot está a la IZQUIERDA del centro (la línea se ve más a la derecha): hay que girar a la derecha
@@ -127,7 +129,7 @@ def detectar_linea_derecha(img, ancho_max=ANCHO_PX):
     return float(np.clip((crudo - REF_CENTRADO) / ESCALA, -1.0, 1.0))
 
 
-def medir_crudo(img, ancho_max=ANCHO_PX):
+def medir_crudo(img, ancho_max=None):
     """Dónde corta la línea continua derecha la fila de abajo, en media anchuras desde el centro de la imagen (1 = borde
     derecho), o None. Es la medida SIN referencia: para calibrar REF_CENTRADO con una imagen del robot centrado."""
     from scipy import ndimage as ndi
@@ -166,7 +168,7 @@ def medir_crudo(img, ancho_max=ANCHO_PX):
     return float((x_fondo - ancho / 2.0) / (ancho / 2.0))    # media anchuras desde el centro de la imagen
 
 
-def detectar_carril_x(img, ancho_max=ANCHO_PX):
+def detectar_carril_x(img, ancho_max=None):
     """Entrada de carril de la red, en [-1, 1], o None. Es la que usan el simulador y el entorno oficial."""
     return detectar_linea_derecha(img, ancho_max)
 

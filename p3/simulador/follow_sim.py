@@ -48,7 +48,7 @@ SUBSTEP = 0.01          # max integration sub-step (s)
 
 HALF_FOV = math.radians(35.0)
 CAM_RANGE_M = 1.2
-BLOB_NOISE = 0.1       # std of blob_x, normalised units (centroid jitter)
+BLOB_NOISE = 0.02       # std of blob_x, normalised units (centroid jitter)
 # --------------------------------------------------------------------------- #
 # Camera + ball model, CALIBRATED ON THE OFFICIAL SIMULATOR (datos.txt: blob size at known positions).
 #
@@ -79,9 +79,14 @@ F_PX = (IMG_W_PX / 2.0) / math.tan(HALF_FOV)
 BALL_RADIUS_M = BLOB_C_MM_PX / F_PX / 1000.0    # physical radius implied by the calibration (only for drawing)
 
 
+DIST_EST_EXP = 1.0              # estimated = K_CAL * (distance seen by the camera)^DIST_EST_EXP. 1.0: the estimate is the real distance.
+                                # Fit K_CAL and this exponent on a real lap with calibrar_distancia.py
+
+
 def size_to_dist_m(area_px, k_cal=1.0):
     """Distance (m) the controller infers from the blob area (pixels) reported by the camera."""
-    return k_cal * BLOB_C_MM_PX / math.sqrt(max(area_px, 1.0) / math.pi) / 1000.0
+    d0 = BLOB_C_MM_PX / math.sqrt(max(area_px, 1.0) / math.pi) / 1000.0
+    return k_cal * d0 ** DIST_EST_EXP
 
 
 def _frac_inside(u, r, w):
@@ -122,6 +127,22 @@ RAYA_M, HUECO_M = 0.016, 0.015  # dash / gap of the left line (measured on the r
 # the leader: only its white base shows after the thresholding (measured on the real frame: ~5 cm wide, from 1.5 to 7 cm
 # above the floor); the phone above it and the green ball come out dark
 LIDER_ANCHO_M, LIDER_SUELO_M, LIDER_ALTO_M, LIDER_FONDO_M = 0.047, 0.015, 0.073, 0.10
+# Noise of the lane camera image. ONE knob: ruido_imagen (FollowEnv(ruido_imagen=...), --ruido-imagen in train.py).
+# 0 = clean image; 1 = a noisy camera; 2-3 = very bad. It scales three effects, applied to the grey image the detector
+# thresholds at 128 (markings are drawn at 255 and the asphalt at 25):
+RUIDO_IMAGEN = 0.0               # default level. With aleatorizar=True and no explicit value, each episode draws U(0, 1)
+RUIDO_SIGMA_NIVELES = 35.0       # std (grey levels) of the Gaussian noise added to every pixel, at level 1
+RUIDO_PIXELES_VOLTEADOS = 0.003  # fraction of pixels that flip to the opposite value (salt & pepper), at level 1
+RUIDO_ILUMINACION = 70.0         # per episode (lighting, shadows): the markings darken and the asphalt brightens by up to this, at level 1
+# Detection failures of the GUIDE (the real robot loses it on curves; the clean simulator never does). ONE knob:
+# fallos_deteccion (FollowEnv(fallos_deteccion=...), --fallos-deteccion in train.py). 0 = none; 1 = bad. At level f, in
+# each episode the guide is NOT detected when:
+#   - it is farther than a random angle from the camera axis: half field of view 35 - 15*f*U(0,1) degrees (down to 20)
+#   - it is closer than 0.10 + 0.08*f*U(0,1) m (its box gets cut by the edge of the image)
+#   - it is seen from the side: probability 0.8*f*U(0,1) * clip((angle - 15 deg)/30 deg, 0, 1) per frame, where the angle
+#     is the one between the guide's heading and the line of sight (it is what the follower sees on a curve)
+FALLOS_DETECCION = 0.1           # default level. With aleatorizar=True and no explicit value, each episode draws U(0, 1)
+PROTECCION_ACTIVA = False        # default for FollowEnv(proteccion=...): brake and search when the guide is not visible
 BORDE_DX_M, BORDE_ANCHO_M = 0.026, 0.005    # thin line just outside the solid one (the map's edge; it is in the real frame)
 # order of the observation vector. This is the order p1_environment.py actually builds (carril BEFORE the actions);
 # its docstring says carril is last: whichever you keep, the simulator and the environment must agree.
@@ -174,9 +195,9 @@ BLOB_VIGENCIA_S = 0.4   # a detection still counts as "visible" (stale values) f
 # --------------------------------------------------------------------------- #
 # Task constants (same meaning as in your fitness function)
 # --------------------------------------------------------------------------- #
-DIST_CHOQUE_M = 0.12
-DIST_TARGET_M = 0.3
-BANDA_OBJETIVO_M = (0.2, 0.45)
+DIST_CHOQUE_M = 0.24
+DIST_TARGET_M = 0.6
+BANDA_OBJETIVO_M = (0.4, 0.9)
 NORM_BANDA_OBJETIVO = tuple((b - DIST_TARGET_M) / DIST_TARGET_M for b in BANDA_OBJETIVO_M)
 X_TOLERANCIA = 0.15
 PASO_S = 0.29                                 # measured step period of the real env (probar_robot.py: 0.275-0.313 s)
@@ -369,7 +390,16 @@ class FollowEnv:
     leader: LeaderConfig (speeds, stops). margen_carril_m: extra tolerance added to the lane half width.
     """
 
-    def __init__(self, dt=PASO_S, max_time=30.0, leader=None, margen_carril_m=0.0, aleatorizar=False, modo=1, p_saturacion=0.0, carril=None):
+    def __init__(self, dt=PASO_S, max_time=30.0, leader=None, margen_carril_m=0.0, aleatorizar=False, modo=1, p_saturacion=0.0, carril=None, ruido_imagen=None,
+                 fallos_deteccion=None, proteccion=None):
+        self._fallos_arg = fallos_deteccion        # None -> FALLOS_DETECCION (or U(0,1) per episode if aleatorizar)
+        self.proteccion = PROTECCION_ACTIVA if proteccion is None else bool(proteccion)
+        self._prot = None
+        if self.proteccion:
+            import proteccion as _prot
+            self._prot = _prot
+        self._obs_prev, self.protegido = None, False
+        self._ruido_imagen_arg = ruido_imagen       # None -> RUIDO_IMAGEN (or U(0,1) per episode if aleatorizar)
         self.carril = CARRIL_ACTIVO if carril is None else bool(carril)   # lane camera + detection on/off
         self.last_carril, self.carril_img, self._rejilla = 0.0, None, None
         self.p_saturacion = float(p_saturacion)   # with randomisation: probability that the blob area saturates in an episode
@@ -389,8 +419,9 @@ class FollowEnv:
         """s0: leader's starting arc position (m) along the lap; None -> the default start (length - 1.2 m)."""
         # three independent streams: the world (start pose, leader speeds, stops) must not depend on how many
         # camera-noise samples the follower's behaviour happens to draw
-        ss_mundo, ss_ruido, ss_planta = np.random.SeedSequence(seed).spawn(3)
+        ss_mundo, ss_ruido, ss_planta, ss_img = np.random.SeedSequence(seed).spawn(4)
         self.rng_planta = np.random.default_rng(ss_planta)
+        self.rng_img = np.random.default_rng(ss_img)      # image noise: its own stream, so it never changes anything else
         rng = self.rng_lider = np.random.default_rng(ss_mundo)
         self.rng = np.random.default_rng(ss_ruido)
         c = self.cfg
@@ -405,6 +436,8 @@ class FollowEnv:
         self.r_noise_px, self.k_cal, self.quant_offs = RADIUS_NOISE_PX, K_CAL, BLOB_OFFS_PX
         self.area_max = BLOB_AREA_MAX
         self.cam_h, self.cam_pitch, self.cam_f, self.cam_yaw = CAM_ALTURA_M, CAM_PITCH_GRAD, CAM_F_PX, 0.0
+        self.ruido_img = RUIDO_IMAGEN if self._ruido_imagen_arg is None else float(self._ruido_imagen_arg)
+        self.fallos_det = FALLOS_DETECCION if self._fallos_arg is None else float(self._fallos_arg)
         self._r_err = 0.0
         self.sway_a, self.sway_w, self.sway_ph = 0.0, 1.0, 0.0     # leader's lateral weaving (m, rad/s, rad)
         if self.aleatorizar:
@@ -429,11 +462,23 @@ class FollowEnv:
             self.cam_pitch = CAM_PITCH_GRAD + rp.uniform(-2.5, 2.5)
             self.cam_f = CAM_F_PX * rp.uniform(0.95, 1.10)
             self.cam_yaw = rp.uniform(-0.035, 0.035)                # phone not perfectly aligned with the robot (+-2 deg)
+            if self._ruido_imagen_arg is None:
+                self.ruido_img = rp.uniform(0.0, 1.0)
+            if self._fallos_arg is None:
+                self.fallos_det = rp.uniform(0.0, 1.0)
             self.sway_a = rp.uniform(0.0, 0.012)          # the leader does not follow the line perfectly
             self.sway_w = 2 * math.pi / rp.uniform(4.0, 10.0)
             self.sway_ph = rp.uniform(0.0, 2 * math.pi)
         self._hist = deque(maxlen=self.sensor_delay + 1)
         self._rejilla = _rejilla_camara(self.cam_h, self.cam_pitch, self.cam_f)
+        f = self.fallos_det
+        self.fov_det = math.degrees(HALF_FOV) - 15.0 * f * self.rng_img.uniform()
+        self.dist_min_det = 0.10 + 0.08 * f * self.rng_img.uniform()
+        self.p_oblicuo = 0.8 * f * self.rng_img.uniform()
+        self._obs_prev, self.protegido = None, False
+        # lighting of this episode: with noise the markings are a bit darker and the asphalt a bit brighter
+        self.nivel_marca = 255.0 - self.rng_img.uniform(0.0, RUIDO_ILUMINACION) * min(self.ruido_img, 1.0) * (self.ruido_img > 0)
+        self.nivel_asfalto = 25.0 + self.rng_img.uniform(0.0, RUIDO_ILUMINACION) * min(self.ruido_img, 1.0) * (self.ruido_img > 0)
         self.last_carril, self.carril_img = 0.0, None
         self.s = (self.path.length - 1.2) if s0 is None else float(s0) % self.path.length   # leader arc position
         self.v_lider = self.v_curva_ep if self.path.es_curva(self.s) else self.v_recta_ep
@@ -499,6 +544,9 @@ class FollowEnv:
         self.prev_action = self.action
         a0 = min(1.0, max(-1.0, float(action[0])))
         a1 = min(1.0, max(-1.0, float(action[1])))
+        self.protegido = False
+        if self._prot is not None and self._obs_prev is not None:
+            a0, a1, self.protegido = self._prot.aplicar(a0, a1, self._obs_prev)   # brake and search if the guide is not visible
         v_cmd = V_MIN + (a0 + 1.0) * 0.5 * (self.v_max - V_MIN)
         w_cmd = W_SIGN * a1 * self.w_max + self.w_bias
         dt_k = self.dt * (1.0 + self.rng_planta.uniform(-self.dt_jitter, self.dt_jitter)) if self.dt_jitter else self.dt
@@ -580,7 +628,7 @@ class FollowEnv:
         der, izq = _marcas_carril()
         marca = np.zeros(dentro.shape, dtype=bool)
         marca[dentro] = der[row[dentro], col[dentro]] | izq[row[dentro], col[dentro]]
-        gris = np.where(marca, 255, 25).astype(np.uint8)
+        gris = np.where(marca, self.nivel_marca, self.nivel_asfalto).astype(float)
         if lider is not None:                           # the leader's body: a white block between ground and LIDER_ALTO_M
             dx, dy = lider[0] - x, lider[1] - y
             d_l = dx * c + dy * s_ - LIDER_FONDO_M / 2  # its rear face
@@ -597,8 +645,12 @@ class FollowEnv:
                 u0, u1 = max(0, int(math.floor(min(us)))), min(CARRIL_IMG_W, int(math.ceil(max(us))))
                 v0, v1 = max(0, int(math.floor(min(vs)))), min(CARRIL_IMG_H, int(math.ceil(max(vs))))
                 if u1 > u0 and v1 > v0:
-                    gris[v0:v1, u0:u1] = 255
-        return np.repeat(gris[..., None], 3, axis=2)
+                    gris[v0:v1, u0:u1] = self.nivel_marca
+        if self.ruido_img > 0:
+            gris = gris + self.rng_img.normal(0.0, RUIDO_SIGMA_NIVELES * self.ruido_img, gris.shape)
+            volteo = self.rng_img.random(gris.shape) < min(RUIDO_PIXELES_VOLTEADOS * self.ruido_img, 0.5)
+            gris = np.where(volteo, 255.0 - gris, gris)
+        return np.repeat(np.clip(gris, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
 
     def _detectar_carril(self, x, y, th, lider=None):
         """Lane input in [-1, 1] seen from the camera pose (x, y, th), or None. Keeps last_carril like the env."""
@@ -636,8 +688,17 @@ class FollowEnv:
             # the radius jitter is drawn every frame so that its correlation in time does not depend on dropouts
             self._r_err = RADIUS_NOISE_AR * self._r_err + self.rng.normal(0.0, self.r_noise_px * math.sqrt(1 - RADIUS_NOISE_AR ** 2))
             rho, u_c, r_eff, u_vis = proj
+            fallo = False
+            if self.fallos_det > 0:                        # the detector fails the way the real one does on curves
+                bearing = math.degrees(math.atan((IMG_W_PX / 2.0 - u_c) / F_PX))
+                if abs(bearing) > self.fov_det or rho < self.dist_min_det:
+                    fallo = True
+                else:
+                    vista = abs(math.degrees(_wrap(hlth - math.atan2(hby - hy, hbx - hx))))     # guide's heading vs line of sight
+                    p_f = self.p_oblicuo * min(1.0, max(0.0, (vista - 15.0) / 30.0))
+                    fallo = p_f > 0 and self.rng_img.random() < p_f
             n = round((r_eff + self._r_err - self.quant_offs) / BLOB_STEP_PX)
-            if n >= BLOB_N_MIN and not (self.p_drop > 0 and self.rng_planta.random() < self.p_drop):
+            if n >= BLOB_N_MIN and not fallo and not (self.p_drop > 0 and self.rng_planta.random() < self.p_drop):
                 area = round(math.pi * (BLOB_STEP_PX * n + self.quant_offs) ** 2)
                 if self.area_max is not None:
                     area = min(area, self.area_max)
@@ -691,10 +752,14 @@ class FollowEnv:
             "cierre_m_s": cierre,
             "lider_parado": self.t < self.parado_hasta,
             "distancia_carril": carril_det,           # None when no lane was detected in this frame
+            "ruido_imagen": self.ruido_img,
+            "fallos_deteccion": self.fallos_det,
+            "proteccion": self.protegido,
         }
         valores = {"x": bx, "dist": dn, "visible": 1.0 if visible else 0.0, "last_x": self.last_x,
                    "last_dist": self.last_d, "carril": self.last_carril, "a0": self.prev_u[0], "a1": self.prev_u[1]}
         obs = [valores[k] for k in OBS_ORDEN]
+        self._obs_prev = obs
         return obs, info, done
 
 
@@ -822,11 +887,13 @@ class Viewer:
 
 
 def watch(policy, dt=PASO_S, leader=None, margen_carril_m=0.0, seed=0, speed=1.0, max_time=60.0,
-          track_img=None, robot_img=None, modo=1, aleatorizar=False, carril=None):
+          track_img=None, robot_img=None, modo=1, aleatorizar=False, carril=None, ruido_imagen=None,
+          fallos_deteccion=None, proteccion=None):
     """Real-time view. Keys: SPACE pause, R reset, UP/DOWN speed, ESC quit."""
     import pygame
     env = FollowEnv(dt=dt, max_time=max_time, leader=leader, margen_carril_m=margen_carril_m,
-                    modo=modo, aleatorizar=aleatorizar, carril=carril)
+                    modo=modo, aleatorizar=aleatorizar, carril=carril, ruido_imagen=ruido_imagen,
+                    fallos_deteccion=fallos_deteccion, proteccion=proteccion)
     viewer = Viewer(track_img, robot_img)
     clock = pygame.time.Clock()
     obs = env.reset(seed)

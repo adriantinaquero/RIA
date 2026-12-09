@@ -22,10 +22,10 @@ def rename(src, dst):
     src.rename(dst)
 
 def train():
-    for i in [1,2,3,4]:
-        for j in range(3):
+    for i in [4]:
+        for j in range(1):
             train_cmd = [sys.executable, "simulador/train.py", "--entrenar", "--ruta-config",
-                        "simulador/config.txt", "--generaciones", "200", "--pasos-max", "150",
+                        "simulador/config.txt", "--generaciones", "75", "--pasos-max", "150",
                         "--seed", str(random.randint(0,100000)),
                         "--dt", "0.3", "--modo", str(i), "--ruta-modelo", f"simulador/mejor_genoma_c{i}_{j}.pkl",
                         "--prefijo", f"C{i}_{j}", "--archivo-final", f"simulador/evolucion_c{i}_{j}.csv"]

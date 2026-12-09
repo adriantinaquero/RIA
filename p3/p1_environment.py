@@ -48,7 +48,7 @@ try:
     # Import required service and action types
     from robobo_ros2_interfaces.srv import StopWheels, MoveWheels, MoveWheelsTime as MoveWheelsTimeSrv, MoveWheelsDegrees
     from robobo_ros2_interfaces.msg import DetectedObject
-    from robobo_ros2_interfaces.action import MoveTilt, MoveWheelsTime as MoveWheelsTimeAction
+    from robobo_ros2_interfaces.action import MoveTilt, MovePan, MoveWheelsTime as MoveWheelsTimeAction
 
     # Tipo del mensaje que publica el topic detected_object. Se asume un mensaje
     # contenedor con un campo `detected_objects` (lista de DetectedObject). Si el
@@ -118,7 +118,7 @@ IMG_ANCHO_PX = 640.0
 
 # Distancia estimada (m) = DIST_K_M_PX / alto del bounding box (px).
 # CALIBRAR con --calibrar: alto en píxeles frente a la distancia real entre robots.
-DIST_K_M_PX = 45.0
+DIST_K_M_PX = 1000.0
 
 # Área del bounding box (px²) a partir de la cual se considera saturada.
 # CALIBRAR con --calibrar.
@@ -146,11 +146,13 @@ PASOS_PERDIDO_MAX = 4
 OBJ_VIGENCIA_S = 0.4
 
 V_MIN = 0.0
-V_MAX = 0.12
-W_MAX = 0.3
+V_MAX = 0.115
+W_MAX = 0.28
 # El simulador de entrenamiento (follow_sim.py) asume que w > 0 gira a la IZQUIERDA (convención ROS).
 # Si en RoboboSim w > 0 gira a la derecha, poner -1.0 aquí (o W_SIGN = -1.0 en follow_sim.py y reentrenar).
 W_SIGN = 1.0
+
+PAN_MAX= 90.0
 
 PASO_S = 0.2
 
@@ -237,8 +239,8 @@ class RoboboSeguimientoEnv(gym.Env):
 
     def __init__(self,
                  pasos_max=600,
-                 usar_simulador=True,
-                 verbose=False,
+                 usar_simulador=False,
+                 verbose=True,
                  robot_name='0'):
         super().__init__()
 
@@ -263,6 +265,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self._last_seen_obj_x = 0.0
         self._last_seen_dist = 0.0
         self._obj_t_ultimo = -1.0   # time.time() de la última detección
+        self.pan_actual = 0.0
 
         self.base_ns = f'/robobo/robot_{self.robot_name}/base'
         self.smartphone_ns = f'/robobo/robot_{self.robot_name}/smartphone'
@@ -302,6 +305,14 @@ class RoboboSeguimientoEnv(gym.Env):
             self.nodo, MoveTilt, f'{self.base_ns}/move_tilt'
         )
 
+        self.move_pan_action_client = ActionClient(
+            self.nodo, MovePan, f'{self.base_ns}/move_pan'
+        )
+
+        self.get_pan_subscription = self.nodo.create_subscription(
+            Int32, f'{self.base_ns}/pan/position', self._get_pan_callback, 10
+        )
+
         self.latest_right_wheel_speed = None
         self.latest_left_wheel_speed = None
 
@@ -313,6 +324,8 @@ class RoboboSeguimientoEnv(gym.Env):
         )
 
         self.pub_vel = self.nodo.create_publisher(Twist, NS_BASE + '/cmd_vel', 10)
+
+        self._pan_goal_handle = None
 
         # -------------------------------------------------- simulador
         self.cli_reset = None
@@ -339,7 +352,6 @@ class RoboboSeguimientoEnv(gym.Env):
             low=np.array([-1.0, -1.0, 0.0, -1.0, -1.0, -1.0, -1.0, -1.0], dtype=np.float32),
             high=np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
             dtype=np.float32)
-
         self.action_space = spaces.Box(
             low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
 
@@ -355,6 +367,11 @@ class RoboboSeguimientoEnv(gym.Env):
     # -----------------------------------------------------------------
     # Comunicación con ROS 2
     # -----------------------------------------------------------------
+    def _get_pan_callback(self, msg):
+        """Store the most recent pan position reading (int)."""
+        self._n_msgs += 1
+        self.pan_actual = msg.data
+
     def _right_wheel_speed_callback(self, msg):
         """Store the most recent right wheel speed reading (int)."""
         self._n_msgs += 1
@@ -472,6 +489,36 @@ class RoboboSeguimientoEnv(gym.Env):
         result = result_future.result()
         success = result.result.success if result and result.result else False
         return success
+
+    def move_pan_async(self, angle, speed=20.0):
+        """Envía el goal del pan sin esperar. Devuelve True si se envió."""
+        if not self.move_pan_action_client.server_is_ready():
+            return False
+
+        goal_msg = MovePan.Goal()
+        goal_msg.angle = float(angle)
+        goal_msg.speed = float(speed)
+
+        # Si el movimiento anterior sigue en curso, se cancela
+        if self._pan_goal_handle is not None:
+            self._pan_goal_handle.cancel_goal_async()
+            self._pan_goal_handle = None
+
+        fut = self.move_pan_action_client.send_goal_async(goal_msg)
+        fut.add_done_callback(self._pan_goal_response_cb)
+        return True
+
+    def _pan_goal_response_cb(self, future):
+        gh = future.result()
+        if not gh.accepted:
+            self.nodo.get_logger().warn("Pan goal rechazado")
+            self._pan_goal_handle = None
+            return
+        self._pan_goal_handle = gh
+        gh.get_result_async().add_done_callback(self._pan_result_cb)
+
+    def _pan_result_cb(self, future):
+        self._pan_goal_handle = None
 
     def read_right_wheel_speed(self, timeout_sec=2.0):
         """Return the most recent right wheel speed reading (int)."""
@@ -684,7 +731,7 @@ class RoboboSeguimientoEnv(gym.Env):
         """Devuelve (visible, obj_x, dist) ya normalizados."""
         visible = self._objeto_visible()
         if visible:
-            obj_x = float(np.clip(
+            obj_x = 1 - float(np.clip(
                 (self._obj_posx - OBJ_X_CENTRO) / OBJ_X_CENTRO, -1.0, 1.0))
             dist = float(np.clip(
                 (self._dist - DIST_TARGET_M) / DIST_TARGET_M, -1.0, 1.0))
@@ -720,8 +767,8 @@ class RoboboSeguimientoEnv(gym.Env):
             self._last_seen_obj_x = obj_x
             self._last_seen_dist = dist
         obs = np.array(
-            [obj_x, dist, 1.0 if visible else 0.0, self._last_seen_obj_x, self._last_seen_dist, self.last_carril_x] +
-            list(self.ultima_accion),
+            [obj_x, dist, 1.0 if visible else 0.0, self._last_seen_obj_x, self._last_seen_dist, self.last_carril_x,] + # self.pan_actual/PAN_MAX] +
+            list(self.ultima_accion)[:2],
             dtype=np.float32)
         return np.nan_to_num(obs, nan=0.0)
 
@@ -777,7 +824,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self.en_banda = 0
         self.pasos_perdido = 0
         self._phi_prev = None
-        self.ultima_accion = np.zeros((2,), dtype=np.float32)
+        self.ultima_accion = np.zeros((3,), dtype=np.float32)
         self._last_seen_obj_x = 0.0      # no arrastrar la última lectura del episodio anterior
         self._last_seen_dist = 0.0
         self.last_carril_x = 0.0
@@ -802,6 +849,8 @@ class RoboboSeguimientoEnv(gym.Env):
         v = V_MIN + (accion[0] + 1.0) * 0.5 * (V_MAX - V_MIN)
         w = W_SIGN * float(accion[1]) * W_MAX
         self._publicar_velocidad(v, w)
+        
+        # self.move_pan_async(accion[2] * PAN_MAX, speed=20.0)
 
         # Como el topic de objetos detectados es por eventos hace falta seguir
         # haciendo spin durante toda la ventana del paso, o se puede perder la

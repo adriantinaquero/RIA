@@ -4,8 +4,8 @@ train.py - parallel NEAT training / evaluation / viewing for the follower robot.
 Modes (same names as p2_entrenar.py, plus a few extras for the simulator):
     python train.py --entrenar --ruta-config config.txt --generaciones 100 --pasos-max 800
     python train.py --reanudar-entrenamiento --checkpoint 40 --pasos-faltantes 60
-    python train.py --evaluar --ruta-modelo mejor_genoma.pkl --episodios 5 --camino roja --perfil stop_go
-    python train.py --ver --ruta-modelo mejor_genoma.pkl          (pygame window)
+    python train.py --evaluar --ruta-modelo mejor_genoma.plk --episodios 5 --camino roja --perfil stop_go
+    python train.py --ver --ruta-modelo mejor_genoma.plk          (pygame window)
     python train.py --comprobar      reference P controller through the same summary
     python train.py --aleatorio      random actions through the same summary
 
@@ -95,10 +95,10 @@ def r_paso(info):
         r += 0.3 * (0.5 + 0.5 * racha)
     
     if info["fuera_camino"]:
-        r -= 0.5
+        r -= 5
 
-    if info["desvio_m"] <= 0.04:
-        r += 0.5
+    if info["desvio_m"] <= 0.03:
+        r += 2.5
 
     return r + r_cam + r_suave
 
@@ -109,7 +109,7 @@ def calidad(registro, pasos_eval):
         if info["choque"] or info["perdido"] or info["fuera_camino"]:
             total -= 1.0 * (pasos_eval - n + 1)            # charge the steps never played
             if info["choque"]:
-                total -= 2.0
+                total -= 8.0
             break
         total += r_paso(info)
     return total / pasos_eval
@@ -168,7 +168,8 @@ def _modo_ep(modo, i):
     return modo if isinstance(modo, int) else modo[i % len(modo)]
 
 
-def evaluate(genome, config, gen_seed, dt, n_iter, pasos_max, modo, aleat=True, p_sat=0.0, carril=True):
+def evaluate(genome, config, gen_seed, dt, n_iter, pasos_max, modo, aleat=True, p_sat=0.0, carril=True, ruido_imagen=None,
+             fallos_deteccion=None, proteccion=False):
     """0.6*mean + 0.4*worst over several scenarios; same seeds for every genome in a generation.
     Returns (fitness, stats) where stats summarises the behaviour over the episodes."""
     net = neat.nn.FeedForwardNetwork.create(genome, config)
@@ -176,7 +177,8 @@ def evaluate(genome, config, gen_seed, dt, n_iter, pasos_max, modo, aleat=True, 
     for i in range(n_iter):
         # ALWAYS the original start position. Episodes are long enough (pasos_max) for the leader to go
         # round the whole lap, so every episode contains all four corners.
-        env = FollowEnv(dt=dt, max_time=pasos_max * dt, aleatorizar=aleat, modo=_modo_ep(modo, i), p_saturacion=p_sat, carril=carril)
+        env = FollowEnv(dt=dt, max_time=pasos_max * dt, aleatorizar=aleat, modo=_modo_ep(modo, i), p_saturacion=p_sat, carril=carril,
+                        ruido_imagen=ruido_imagen, fallos_deteccion=fallos_deteccion, proteccion=proteccion)
         reg = run_episode(net.activate, env, gen_seed * 1000 + i)
         scores.append(calidad(reg, env.max_steps))
         sts.append(stats_episodio(reg))
@@ -199,13 +201,15 @@ def _job(args):
     return evaluate(*args)
 
 
-def validate(genome, config, dt, pasos_max, modo=1, p_sat=0.0, carril=True, seeds=(10_001, 10_002, 10_003, 10_004, 10_005, 10_006)):
+def validate(genome, config, dt, pasos_max, modo=1, p_sat=0.0, carril=True, ruido_imagen=None,
+             fallos_deteccion=None, proteccion=False, seeds=(10_001, 10_002, 10_003, 10_004, 10_005, 10_006)):
     """Fixed test set, same for every candidate: the original start, half of the episodes on the nominal
     simulator and half with domain randomisation (the candidate must work on both)."""
     net = neat.nn.FeedForwardNetwork.create(genome, config)
     scores = []
     for k, sd in enumerate(seeds):
-        env = FollowEnv(dt=dt, max_time=pasos_max * dt, aleatorizar=(k % 2 == 1), modo=_modo_ep(modo, k), p_saturacion=p_sat, carril=carril)
+        env = FollowEnv(dt=dt, max_time=pasos_max * dt, aleatorizar=(k % 2 == 1), modo=_modo_ep(modo, k), p_saturacion=p_sat, carril=carril,
+                       ruido_imagen=ruido_imagen, fallos_deteccion=fallos_deteccion, proteccion=proteccion)
         scores.append(calidad(run_episode(net.activate, env, sd * 100), env.max_steps))
     s = np.asarray(scores)
     return float(0.6 * s.mean() + 0.4 * s.min())
@@ -215,16 +219,20 @@ def validate(genome, config, dt, pasos_max, modo=1, p_sat=0.0, carril=True, seed
 # Parallel evaluator (a Pool so we can pass a per-generation seed to the workers)
 # --------------------------------------------------------------------------- #
 class PoolEvaluator:
-    def __init__(self, workers, dt, n_iter, pasos_max, modo, detalle=False, aleat=True, p_sat=0.0, carril=True):
+    def __init__(self, workers, dt, n_iter, pasos_max, modo, detalle=False, aleat=True, p_sat=0.0, carril=True, ruido_imagen=None,
+                 fallos_deteccion=None, proteccion=False):
         self.pool = mp.Pool(workers)
         self.dt, self.n_iter, self.pasos_max, self.modo, self.detalle, self.aleat = dt, n_iter, pasos_max, modo, detalle, aleat
         self.p_sat = p_sat
         self.carril = carril
+        self.ruido_imagen = ruido_imagen
+        self.fallos_deteccion, self.proteccion = fallos_deteccion, proteccion
         self.contador = {"pasos": 0, "evaluaciones": 0}
 
     def __call__(self, genomas, config):
         gen_seed = random.randrange(1_000_000)
-        jobs = [(g, config, gen_seed, self.dt, self.n_iter, self.pasos_max, self.modo, self.aleat, self.p_sat, self.carril) for _, g in genomas]
+        jobs = [(g, config, gen_seed, self.dt, self.n_iter, self.pasos_max, self.modo, self.aleat, self.p_sat, self.carril, self.ruido_imagen,
+                self.fallos_deteccion, self.proteccion) for _, g in genomas]
         resultados = self.pool.map(_job, jobs, chunksize=1)
         pasos = 0
         for pos, ((_, g), (fit, st)) in enumerate(zip(genomas, resultados), 1):
@@ -294,7 +302,9 @@ def _ejecutar(poblacion, config, args, n_generaciones):
     poblacion.add_reporter(RegistroGeneracion(args.archivo_final, "genomas"))
 
     ev = PoolEvaluator(args.workers, args.dt, args.iteraciones, args.pasos_max, args.modo,
-                       detalle=args.detalle, aleat=not args.sin_aleatorizar, p_sat=args.saturacion, carril=not args.sin_carril)
+                       detalle=args.detalle, aleat=not args.sin_aleatorizar, p_sat=args.saturacion, carril=not args.sin_carril,
+                       ruido_imagen=args.ruido_imagen, fallos_deteccion=args.fallos_deteccion,
+                       proteccion=args.proteccion)
     try:
         poblacion.run(ev, n_generaciones)
     except KeyboardInterrupt:
@@ -306,7 +316,8 @@ def _ejecutar(poblacion, config, args, n_generaciones):
     if not candidatos:
         print("no hay genomas que guardar")
         return
-    puntuados = [(validate(g, config, args.dt, args.pasos_max, args.modo, args.saturacion, not args.sin_carril), g) for g in candidatos]
+    puntuados = [(validate(g, config, args.dt, args.pasos_max, args.modo, args.saturacion, not args.sin_carril,
+                              args.ruido_imagen, args.fallos_deteccion, args.proteccion), g) for g in candidatos]
     for sc, g in sorted(puntuados, key=lambda t: -t[0]):
         print(f"candidato id={g.key}  entrenamiento={g.fitness:.3f}  validación={sc:.3f}")
     mejor_sc, mejor = max(puntuados, key=lambda t: t[0])
@@ -340,7 +351,9 @@ def _cargar_red(args):
 def _crear_env(args, modo=None):
     return FollowEnv(dt=args.dt, max_time=args.pasos_max * args.dt,
                      aleatorizar=getattr(args, 'aleatorizar_eval', False),
-                     modo=args.modo[0] if modo is None else modo, carril=not args.sin_carril)
+                     modo=args.modo[0] if modo is None else modo, carril=not args.sin_carril,
+                     ruido_imagen=args.ruido_imagen, fallos_deteccion=args.fallos_deteccion,
+                     proteccion=args.proteccion)
 
 
 def modo_evaluar(args):
@@ -356,7 +369,8 @@ def modo_ver(args):
           speed=args.velocidad, max_time=args.pasos_max * args.dt,
           track_img=args.imagen_pista, robot_img=args.imagen_robot,
           modo=args.modo[0], aleatorizar=getattr(args, 'aleatorizar_eval', False),
-          carril=not args.sin_carril)
+          carril=not args.sin_carril, ruido_imagen=args.ruido_imagen,
+          fallos_deteccion=args.fallos_deteccion, proteccion=args.proteccion)
 
 
 def main():
@@ -384,6 +398,17 @@ def main():
     p.add_argument("--saturacion", type=float, default=0.0,
                    help="probabilidad (0-1) de que en un episodio el área del blob se sature (~133 px) al acercarse; "
                         "0 = nunca. Úsalo solo si el simulador oficial satura el tamaño del blob de cerca")
+    p.add_argument("--ruido-imagen", type=float, default=None,
+                   help="nivel de ruido de la imagen de la cámara del carril: 0 = limpia, 1 = cámara ruidosa, 2-3 = muy mala "
+                        "(el detector deja de ser fiable por encima de ~1,5). Sin valor: 0, o un nivel aleatorio en [0, 1] por "
+                        "episodio si se aleatoriza la planta")
+    p.add_argument("--fallos-deteccion", type=float, default=None,
+                   help="nivel (0-1) de fallos del detector del guía, como los del robot real en las curvas: campo de visión "
+                        "efectivo más estrecho, distancia mínima de detección y pérdida al verlo de lado. 0 = ninguno. Sin "
+                        "valor: 0, o un nivel aleatorio en [0, 1] por episodio si se aleatoriza la planta")
+    p.add_argument("--proteccion", action="store_true",
+                   help="si no se ve al guía: frenar y girar hacia donde se vio por última vez (proteccion.py). Debe coincidir "
+                        "con PROTECCION_PERDIDO de p1_environment.py")
     p.add_argument("--sin-carril", action="store_true",
                    help="no dibujar la cámara del carril ni detectarlo: la 8.ª entrada de la red vale siempre 0 (más rápido)")
     p.add_argument("--sin-aleatorizar", action="store_true",
@@ -395,7 +420,7 @@ def main():
     p.add_argument("--imagen-pista", default=None)
     p.add_argument("--imagen-robot", default=None)
 
-    p.add_argument("--ruta-modelo", default="mejor_genoma.pkl", help="archivo del mejor genoma")
+    p.add_argument("--ruta-modelo", default="mejor_genoma.plk", help="archivo del mejor genoma")
     p.add_argument("--ruta-config", default="config.txt")
     p.add_argument("--prefijo", default="p2", help="prefijo del nombre del checkpoint")
     p.add_argument("--archivo-final", default="evolucion.csv", help="CSV con el histórico de la evolución")

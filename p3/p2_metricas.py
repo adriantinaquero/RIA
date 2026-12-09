@@ -89,6 +89,8 @@ class Paso:
     visible: bool
     choque: bool
     perdido: bool
+    protegido: bool = False        # True si una regla manual (proteccion.py) sustituyó la acción de la red en este paso
+    dist_est_m: float = float("nan")   # distancia que ESTIMA el entorno con la imagen (lo que ve la red), en metros
 
     @property
     def en_banda(self):
@@ -122,7 +124,8 @@ def crear_paso(t, info, accion, pose_guia):
         separacion_m=sep, desviacion_deg=dev,
         a0=float(accion[0]), a1=float(accion[1]),
         visible=bool(info.get("visible", False)),
-        choque=bool(info.get("choque", False)), perdido=bool(info.get("perdido", False)))
+        choque=bool(info.get("choque", False)), perdido=bool(info.get("perdido", False)),
+        protegido=bool(info.get("proteccion", False)), dist_est_m=_separacion_estimada(info))
 
 
 def clasificar_desenlace(info_final, error=False):
@@ -228,6 +231,9 @@ def metricas(episodios, con_paradas=False):
         sep_media_m=float(sep_ok.mean()) if len(sep_ok) else float("nan"),
         desv_media_abs_deg=float(dev_ok.mean()) if len(dev_ok) else float("nan"),
         pct_desv_menor_umbral=100.0 * float(np.mean(dev_ok < UMBRAL_DESV_GRADOS)) if len(dev_ok) else float("nan"),
+        pct_pasos_protegidos=100.0 * float(np.mean([p.protegido for ep in episodios for p in ep.pasos]))
+        if any(ep.pasos for ep in episodios) else float("nan"),
+        episodios_protegidos=sum(any(p.protegido for p in ep.pasos) for ep in episodios),
         paradas=None, paradas_superadas=None, paradas_detalle=None)
     if con_paradas:
         det = [dict(p, episodio=ep.indice) for ep in episodios for p in analizar_paradas(ep)]
@@ -269,6 +275,7 @@ def formatear_tabla(res):
               ("Separación media", lambda m: _f(m["sep_media_m"], "{:.3f} m")),
               ("|Desviación| media", lambda m: _f(m["desv_media_abs_deg"], "{:.1f}°")),
               (f"Pasos con desv.<{UMBRAL_DESV_GRADOS:.0f}°", lambda m: _f(m["pct_desv_menor_umbral"], "{:.1f}%")),
+              ("Pasos con protección manual", lambda m: _f(m["pct_pasos_protegidos"], "{:.1f}%") + (f" ({m['episodios_protegidos']} ep)" if m["episodios_protegidos"] else "")),
               ("Paradas superadas", lambda m: "—" if m["paradas"] is None else f"{m['paradas_superadas']}/{m['paradas']}")]
     lin = ["{:<26s}".format("Métrica") + "".join("{:>{w}s}".format(c, w=ancho) for c in cols)]
     lin.append("-" * len(lin[0]))
@@ -279,7 +286,7 @@ def formatear_tabla(res):
 
 CABECERA_CSV = ["config", "episodio", "paso", "t_s", "seguidor_x_m", "seguidor_z_m", "seguidor_yaw_deg",
                 "guia_x_m", "guia_z_m", "separacion_m", "desviacion_deg", "a0", "a1",
-                "visible", "choque", "perdido", "desenlace_episodio", "modelo"]
+                "visible", "choque", "perdido", "protegido", "dist_estimada_m", "desenlace_episodio", "modelo"]
 
 
 def escribir_csv(episodios, ruta):
@@ -292,4 +299,5 @@ def escribir_csv(episodios, ruta):
                 w.writerow([ep.config, ep.indice, k, f"{p.t:.3f}", f"{p.seg_x:.4f}", f"{p.seg_z:.4f}",
                             f"{p.seg_yaw:.2f}", f"{p.guia_x:.4f}", f"{p.guia_z:.4f}", f"{p.separacion_m:.4f}",
                             f"{p.desviacion_deg:.2f}", f"{p.a0:.4f}", f"{p.a1:.4f}",
-                            int(p.visible), int(p.choque), int(p.perdido), ep.desenlace, ep.modelo])
+                            int(p.visible), int(p.choque), int(p.perdido), int(p.protegido), f"{p.dist_est_m:.4f}",
+                            ep.desenlace, ep.modelo])
