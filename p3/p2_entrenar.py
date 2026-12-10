@@ -11,7 +11,6 @@ import constantes
 
 from robobopy.Robobo import Robobo
 from robobopy_videostream.RoboboVideo import RoboboVideo
-from robobopy.utils.Emotions import Emotions
 import cv2
 import signal
 import sys
