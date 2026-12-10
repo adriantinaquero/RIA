@@ -35,7 +35,7 @@ from robobo_ros2_interfaces.msg import RobotLocation
 from robobo_ros2_interfaces.srv import ResetSimulation
 
 from carril import detectar_carril_x   # misma detección que usa el simulador (follow_sim.py)
-from detectar_robot import detectar_anillo
+from detectar_robot import detectar_robot
 
 try:
     import rclpy
@@ -167,6 +167,29 @@ MU = 0.0
 # Utilidades para DetectedObject
 # =====================================================================
 
+def _extraer_objetivo(cajas, confs):
+    """Devuelve el DetectedObject objetivo contenido en un mensaje, o None.
+
+    Admite tanto un mensaje contenedor con el campo `detected_objects` como un
+    DetectedObject suelto. Filtra por label y confianza, y si hay varios
+    candidatos se queda con el de mayor confianza.
+    """
+    candidatos = [caja for caja, conf in zip(cajas, confs)
+                  if conf.label == LABEL_OBJETIVO and conf.confidence >= CONFIANZA_MIN]
+    if not candidatos:
+        return None
+    return max(candidatos, key=lambda o: o.confidence)
+
+
+def _centro_x_0_100(obj):
+    """Coordenada x del centro del bounding box en [0, 100]."""
+    centro_px = obj.x + obj.width / 2.0
+    return float(np.clip(centro_px / IMG_ANCHO_PX * 100.0, 0.0, 100.0))
+
+
+def _tam_objeto(obj):
+    """Tamaño del objeto: área del bounding box en píxeles cuadrados."""
+    return float(obj.width * obj.height)
 
 def _estimar_distancia_m(altura):
     """Distancia estimada (m) a partir del alto del bounding box."""
@@ -261,7 +284,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self.latest_img = None
         self.last_carril_x = 0.0           # última posición del centro del carril vista, en [-1, 1]
         self.image_sub = self.nodo.create_subscription(
-            Img, f'{self.smartphone_ns}/camera/image_raw', self._cb_raw_image, 10
+            Img, f'{self.smartphone_ns}/camera/image_raw', self._cb_raw_image, 1
         )
 
         self.move_wheels_time_srv_client = self.nodo.create_client(
@@ -354,18 +377,21 @@ class RoboboSeguimientoEnv(gym.Env):
         self.latest_left_wheel_speed = msg.data
 
     def _cb_raw_image(self, msg):
-        """Se ejecuta cada vez que llega un mensaje de imagen de la cámara.
-
-        Se guarda la última imagen recibida, sin procesar.
-        """
         self._n_msgs += 1
+        self._n_detected_object_msgs += 1   # antes nunca se incrementaba
+        self._msg_img = msg
+
+    def _procesar_imagen(self):
+        msg, self._msg_img = getattr(self, '_msg_img', None), None
+        if msg is None:
+            return
         bridge = CvBridge()
-        self.latest_img = bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
-        self.latest_elipse = detectar_anillo(self.latest_img)
-        self._last_obj_x = self.latest_elipse["centro"][0] if self.latest_elipse is not None else 0.0
-        self._last_dist = self._dist if self._dist is not None else 0.0
-        self._dist = _estimar_distancia_m(self.latest_elipse["alto_exterior"]) if self.latest_elipse is not None else None
-        self._obj_t_ultimo = time.time() if self.latest_elipse is not None else self._obj_t_ultimo
+        self.latest_img = bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')  # carril
+        obj = detectar_robot(bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8'))     # YOLO
+        if obj is not None:
+            self._obj_posx = (obj.x + obj.width / 2) / msg.width * 100.0
+            self._dist = _estimar_distancia_m(obj.height)
+            self._obj_t_ultimo = time.time()
 
     def _actualizar_poses(self):
         """Procesa los mensajes de pose que ya han llegado.
@@ -667,9 +693,7 @@ class RoboboSeguimientoEnv(gym.Env):
     # -----------------------------------------------------------------
 
     def _objeto_visible(self):
-        if self._obj_size == 0:
-            return False
-        return (time.time() - self._obj_t_ultimo) <= OBJ_VIGENCIA_S
+        return self._obj_t_ultimo > 0 and (time.time() - self._obj_t_ultimo) <= OBJ_VIGENCIA_S
 
     def _leer_objeto(self):
         """Devuelve (visible, obj_x, dist) ya normalizados."""
@@ -768,7 +792,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self.en_banda = 0
         self.pasos_perdido = 0
         self._phi_prev = None
-        self.ultima_accion = np.zeros((3,), dtype=np.float32)
+        self.ultima_accion = np.zeros((2,), dtype=np.float32)
         self._last_seen_obj_x = 0.0      # no arrastrar la última lectura del episodio anterior
         self._last_seen_dist = 0.0
         self.last_carril_x = 0.0
@@ -781,6 +805,9 @@ class RoboboSeguimientoEnv(gym.Env):
         rclpy.spin_once(self.nodo, timeout_sec=0.1)
         self._t_reset = time.time()       # t = 0 del episodio (info['t'])
         self.move_tilt(110, speed=20.0)  # mirar hacia abajo para ver al otro robot
+        self._vaciar_cola()
+        self._esperar_lectura_nueva()
+        self._procesar_imagen()
         return self._observacion(), {}
 
     def step(self, accion):
@@ -807,7 +834,8 @@ class RoboboSeguimientoEnv(gym.Env):
         # visto". _leer_objeto() lo tratará como no visible por antigüedad y
         # pasos_perdido terminará el episodio si se prolonga.
         self._esperar_lectura_nueva()
-
+        
+        self._procesar_imagen()
         self.pasos += 1
 
         self._actualizar_poses()          # poses y detección del mismo instante
