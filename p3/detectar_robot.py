@@ -18,8 +18,8 @@ import cv2
 import numpy as np
 
 ANCHO = 600                       # ancho de trabajo (se devuelve en píxeles de la imagen original)
-AZUL_H = (85, 135)                # tono OpenCV del móvil azul
-AZUL_S_MIN, AZUL_V_MIN = 70, 40
+AZUL_H = (10, 25)                # tono OpenCV del móvil azul
+AZUL_S_MIN, AZUL_V_MIN = 0, 13
 GRIS_S_MAX = 70                   # el anillo es gris: poca saturación
 AREA_MIN = 0.0003                 # área mínima del agujero (fracción de la imagen)
 RATIO_MIN, CIRC_MIN = 0.40, 0.70  # forma mínima del agujero (elipse casi redonda)

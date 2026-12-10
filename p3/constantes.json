@@ -8,7 +8,7 @@
     "LABEL_OBJETIVO": "robobo",
     "CONFIANZA_MIN": 0.4,
     "IMG_ANCHO_PX": 250.0,
-    "DIST_K_M_PX": 150.0,
+    "DIST_K_M_PX": 1500.0,
     "OBJ_TAM_SATURACION": 60000.0,
     "OBJ_X_CENTRO": 50.0,
 

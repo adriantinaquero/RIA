@@ -161,6 +161,7 @@ def resumen(env, politica, episodios, titulo, ip, modelo=''):
     if ip:
         rob = Robobo(ip)
         stream = RoboboVideo(ip)
+        rob.connect()
         stream.connect()
         rob.startStream()
     
@@ -206,17 +207,10 @@ def resumen(env, politica, episodios, titulo, ip, modelo=''):
                 error = True
                 break
             if ip:
-                last_ts = 0
-                i += 1
-                frame, timestamp, sync_id, frame_id = stream.getImageWithMetadata()
-                if timestamp != last_ts:
-                    pass
-                    # print(timestamp, frame_id, sync_id)
-                cv2.imshow('smartphone camera', frame)
+                cv2.imshow('smartphone camera', env.latest_img)
                 key = cv2.waitKey(1) & 0xFF
                 if key == 27:  # Escape key
                     break
-                last_ts = timestamp
             
             obs, r, terminado, truncado, info = resultado
             instante = info['t'] if 't' in info else time.monotonic() - t0   # s desde el inicio del episodio
@@ -232,7 +226,8 @@ def resumen(env, politica, episodios, titulo, ip, modelo=''):
                   ep + 1, len(episodio.pasos), episodio.duracion_s,
                   met._f(m['sep_media_m'], '{:.3f} m'), met._f(m['pct_banda'], '{:5.1f}%'),
                   met._f(m['desv_media_abs_deg'], '{:5.1f}°'), episodio.desenlace))
-    cleanup()
+    if ip:
+        cleanup()
     return registros
 
 

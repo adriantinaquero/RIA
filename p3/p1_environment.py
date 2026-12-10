@@ -35,7 +35,7 @@ from robobo_ros2_interfaces.msg import RobotLocation
 from robobo_ros2_interfaces.srv import ResetSimulation
 
 from carril import detectar_carril_x   # misma detección que usa el simulador (follow_sim.py)
-from detectar_robot import detectar_anillo
+from detectar_robot import detectar_anillo, dibujar
 
 try:
     import rclpy
@@ -297,6 +297,7 @@ class RoboboSeguimientoEnv(gym.Env):
         self.pub_vel = self.nodo.create_publisher(Twist, NS_BASE + '/cmd_vel', 10)
 
         self._pan_goal_handle = None
+    
 
         # -------------------------------------------------- simulador
         self.cli_reset = None
@@ -362,11 +363,13 @@ class RoboboSeguimientoEnv(gym.Env):
         bridge = CvBridge()
         self.latest_img = bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
         self.latest_elipse = detectar_anillo(self.latest_img)
+        self.latest_img = dibujar(self.latest_img, self.latest_elipse) if self.latest_elipse is not None else self.latest_img
         self._last_obj_x = self.latest_elipse["centro"][0] if self.latest_elipse is not None else 0.0
         self._last_dist = self._dist if self._dist is not None else 0.0
         self._dist = _estimar_distancia_m(self.latest_elipse["alto_exterior"]) if self.latest_elipse is not None else None
         self._obj_t_ultimo = time.time() if self.latest_elipse is not None else self._obj_t_ultimo
 
+        print(f"Raw image callback: last_obj_x={self._last_obj_x}, last_dist={self._last_dist}, dist={self._dist}, obj_t_ultimo={self._obj_t_ultimo}")
     def _actualizar_poses(self):
         """Procesa los mensajes de pose que ya han llegado.
 
