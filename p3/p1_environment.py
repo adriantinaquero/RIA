@@ -35,6 +35,7 @@ from robobo_ros2_interfaces.msg import RobotLocation
 from robobo_ros2_interfaces.srv import ResetSimulation
 
 from carril import detectar_carril_x   # misma detección que usa el simulador (follow_sim.py)
+from detectar_robot import detectar_anillo
 
 try:
     import rclpy
@@ -166,37 +167,10 @@ MU = 0.0
 # Utilidades para DetectedObject
 # =====================================================================
 
-def _extraer_objetivo(msg):
-    """Devuelve el DetectedObject objetivo contenido en un mensaje, o None.
 
-    Admite tanto un mensaje contenedor con el campo `detected_objects` como un
-    DetectedObject suelto. Filtra por label y confianza, y si hay varios
-    candidatos se queda con el de mayor confianza.
-    """
-    objetos = getattr(msg, 'detected_objects', None)
-    if objetos is None:
-        objetos = [msg]
-    candidatos = [o for o in objetos
-                  if o.label == LABEL_OBJETIVO and o.confidence >= CONFIANZA_MIN]
-    if not candidatos:
-        return None
-    return max(candidatos, key=lambda o: o.confidence)
-
-
-def _centro_x_0_100(obj):
-    """Coordenada x del centro del bounding box en [0, 100]."""
-    centro_px = obj.x + obj.width / 2.0
-    return float(np.clip(centro_px / IMG_ANCHO_PX * 100.0, 0.0, 100.0))
-
-
-def _tam_objeto(obj):
-    """Tamaño del objeto: área del bounding box en píxeles cuadrados."""
-    return float(obj.width * obj.height)
-
-
-def _estimar_distancia_m(obj):
+def _estimar_distancia_m(altura):
     """Distancia estimada (m) a partir del alto del bounding box."""
-    return DIST_K_M_PX / max(float(obj.height), 1.0)
+    return DIST_K_M_PX / max(float(altura), 1.0)
 
 
 # =====================================================================
@@ -282,10 +256,7 @@ class RoboboSeguimientoEnv(gym.Env):
         )
 
         # Último mensaje recibido, agrupado por label (ver _cb_detected_object)
-        self.latest_object_dict = {}
-        self.object_detection_sub = self.nodo.create_subscription(
-            MsgObjetos, f'{self.smartphone_ns}/detected_object', self._cb_detected_object, 10
-        )
+        self.latest_elipse = {}
 
         self.latest_img = None
         self.last_carril_x = 0.0           # última posición del centro del carril vista, en [-1, 1]
@@ -390,38 +361,11 @@ class RoboboSeguimientoEnv(gym.Env):
         self._n_msgs += 1
         bridge = CvBridge()
         self.latest_img = bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
-
-    def _cb_detected_object(self, msg):
-        """Se ejecuta cada vez que llega un mensaje de objetos detectados.
-
-        Este topic no es periódico: sólo publica cuando hay algo detectado.
-        Por eso no se cuentan "lecturas nuevas" para esperar aquí; se guarda
-        el momento de la detección y _objeto_visible() decide, por
-        antigüedad, si todavía es de fiar.
-
-        Se cuenta un mensaje por llamada (no un objeto), y se actualiza la
-        detección del objetivo sólo si en el mensaje aparece un objeto con la
-        etiqueta LABEL_OBJETIVO y confianza suficiente.
-        """
-        self._n_detected_object_msgs += 1
-        self._n_msgs += 1
-
-        # Último mensaje agrupado por label (se reemplaza, no se acumula)
-        objetos = getattr(msg, 'detected_objects', None)
-        if objetos is None:
-            objetos = [msg]
-        por_label = {}
-        for o in objetos:
-            por_label.setdefault(o.label, []).append(o)
-        self.latest_object_dict = por_label
-        
-        objetivo = _extraer_objetivo(msg)
-        if objetivo is None:
-            return
-        self._obj_posx = _centro_x_0_100(objetivo)
-        self._obj_size = _tam_objeto(objetivo)
-        self._dist = _estimar_distancia_m(objetivo)
-        self._obj_t_ultimo = time.time()
+        self.latest_elipse = detectar_anillo(self.latest_img)
+        self._last_obj_x = self.latest_elipse["centro"][0] if self.latest_elipse is not None else 0.0
+        self._last_dist = self._dist if self._dist is not None else 0.0
+        self._dist = _estimar_distancia_m(self.latest_elipse["alto_exterior"]) if self.latest_elipse is not None else None
+        self._obj_t_ultimo = time.time() if self.latest_elipse is not None else self._obj_t_ultimo
 
     def _actualizar_poses(self):
         """Procesa los mensajes de pose que ya han llegado.

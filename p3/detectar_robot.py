@@ -72,6 +72,15 @@ def _exterior(hsv, x, y, a, b, ang):
     return s, calidad
 
 
+def _caja(e):
+    """Ancho y alto (en píxeles de la imagen) de la caja que encierra la elipse, sin girar."""
+    (_, _), (w, h), ang = e
+    t = np.radians(ang)
+    ancho = 2 * np.hypot(w / 2 * np.cos(t), h / 2 * np.sin(t))
+    alto = 2 * np.hypot(w / 2 * np.sin(t), h / 2 * np.cos(t))
+    return float(ancho), float(alto)
+
+
 def detectar_anillo(img):
     """Devuelve dict con las elipses 'interior' y 'exterior' ((cx,cy),(ejeX,ejeY),ángulo)
     en píxeles de `img`, o None si no hay anillo."""
@@ -90,7 +99,10 @@ def detectar_anillo(img):
     interior = ((f(x), f(y)), (f(2 * a), f(2 * b)), ang)
     exterior = ((f(x), f(y)), (f(2 * a * s), f(2 * b * s)), ang)
     area = lambda e: np.pi * (e[1][0] / 2) * (e[1][1] / 2)      # área de la elipse, en píxeles²
-    return {"interior": interior, "exterior": exterior,
+    return {"centro": (f(x), f(y)),                             # (x, y) en píxeles; origen arriba-izquierda
+            "interior": interior, "exterior": exterior,
+            "ancho_interior": _caja(interior)[0], "alto_interior": _caja(interior)[1],
+            "ancho_exterior": _caja(exterior)[0], "alto_exterior": _caja(exterior)[1],
             "area_interior": area(interior),
             "area_exterior": area(exterior),                    # área del círculo más grande
             "area_corona": area(exterior) - area(interior),     # solo la parte gris del anillo
