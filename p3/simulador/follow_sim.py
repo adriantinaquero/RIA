@@ -195,9 +195,9 @@ BLOB_VIGENCIA_S = 0.4   # a detection still counts as "visible" (stale values) f
 # --------------------------------------------------------------------------- #
 # Task constants (same meaning as in your fitness function)
 # --------------------------------------------------------------------------- #
-DIST_CHOQUE_M = 0.24
-DIST_TARGET_M = 0.6
-BANDA_OBJETIVO_M = (0.4, 0.9)
+DIST_CHOQUE_M = 0.2
+DIST_TARGET_M = 0.3
+BANDA_OBJETIVO_M = (0.2, 0.45)
 NORM_BANDA_OBJETIVO = tuple((b - DIST_TARGET_M) / DIST_TARGET_M for b in BANDA_OBJETIVO_M)
 X_TOLERANCIA = 0.15
 PASO_S = 0.29                                 # measured step period of the real env (probar_robot.py: 0.275-0.313 s)
@@ -232,7 +232,7 @@ modos = {
     1: {"v_recta": (0.04, 0.04), "v_curva": (0.04, 0.04), "p_parada": 0.0, "t_parada": (1.0, 2.5), "parada_cada_s": 4.0, "aceleracion": 0.1},
     2: {"v_recta": (0.04, 0.04), "v_curva": (0.16, 0.16), "p_parada": 0.0, "t_parada": (1.0, 2.5), "parada_cada_s": 4.0, "aceleracion": 0.1},
     3: {"v_recta": (0.04, 0.16), "v_curva": (0.04, 0.16), "p_parada": 0.0, "t_parada": (1.0, 2.5), "parada_cada_s": 4.0, "aceleracion": 0.1},
-    4: {"v_recta": (0.1, 0.1), "v_curva": (0.1, 0.1), "p_parada": 0.2, "t_parada": (1.0, 2.5), "parada_cada_s": 4.0, "aceleracion": 0.1},
+    4: {"v_recta": (0.1, 0.1), "v_curva": (0.1, 0.1), "p_parada": 0.2, "t_parada": (1.0, 6), "parada_cada_s": 4.0, "aceleracion": 0.1},
     # 5: slow leader that often stops for a long time: the follower must brake, stay put without steering around
     #    in place, and set off again smoothly
     5: {"v_recta": (0.04, 0.10), "v_curva": (0.04, 0.10), "p_parada": 0.5, "t_parada": (4.0, 12.0), "parada_cada_s": 6.0, "aceleracion": 0.1},
